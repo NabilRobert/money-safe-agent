@@ -1,0 +1,31 @@
+# Secrets: commit .env.example with placeholders only
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Private notes
+HANDOVER*.md
+backups/
+local/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Node / Vue
+node_modules/
+
+# Logs, dumps, caches
+*.log
+*.sql.gz
+*.dump
+.DS_Store
