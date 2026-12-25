@@ -1,0 +1,164 @@
+# 08. Phase 5 decisions
+
+Each decision lists the options considered, the one chosen, and why. Decisions D1–D20 were
+approved on 2026-12-25.
+
+## Target and scope
+
+**D1. Target: payments with an AI layer, Southeast Asia.**
+- Options: an AI platform that only joins the existing repos; a healthtech answer validator;
+  a payments service with no AI.
+- Chosen: an agent inside a payments system.
+- Why:
+  - The existing repos already show the AI-platform parts.
+  - The gap is correctness when money moves.
+  - Payments plus an agent serves both kinds of team: agent platform and payments.
+
+**D2. Scenario: supplier invoice payouts (accounts payable).**
+- Options: customer refunds; expense reimbursements.
+- Chosen: supplier payouts.
+- Why: it has the richest real process (three-way match, VAT, withholding, maker-checker).
+  Refunds are thinner. Reimbursements overlap with Yosan's receipt parsing.
+
+**D3. Synthetic data and test-mode money only.**
+- No real company, person, tax ID or bank account.
+- No live provider keys: the app refuses to start with one.
+
+## Stack (stays within the existing stack; new frameworks approved)
+
+**D4. Python 3.12, FastAPI, Pydantic, SQLAlchemy 2, Alembic, pytest, uv, ruff, pyright strict.**
+- Rejected: Go. Project 21 covers Go.
+- Python is named by most of the target teams' postings and is the owner's main language.
+
+**D5. Agent loop: LangGraph.**
+- Options: PydanticAI; a hand-written loop.
+- Why LangGraph: the most-named agent framework in the target region's public posts and
+  postings. Its graph states map cleanly onto the draft → check → flag steps.
+- Rejected: PydanticAI (not named by any target); a hand-written loop (framework rule).
+
+**D6. Durable workflow: DBOS Transact (Python).**
+- Licence and activity: MIT; version 3.9.0 released 18 Dec 2026; about 3 stable releases a
+  month over the last six months. Needs only Postgres.
+- Options:
+  - Temporal: rejected. It needs its own server on a small machine, no target in this region
+    names it, and Project 21 shows it in Go.
+  - Celery plus a hand-made state table: rejected. It re-builds durability by hand.
+  - APScheduler: rejected. It schedules jobs but has no durable steps.
+- Trap recorded: DBOS steps run **at least once**. The payout submit step must check the provider
+  by `reference_id` before sending again.
+- DBOS's self-hosted Conductor and console are proprietary and **not used**.
+
+**D7. Ledger: built in Postgres.**
+- Options:
+  - TigerBeetle: another server, sized for millions of transfers a second.
+  - Formance: a full platform with its own stack.
+  - Blnk: a separate Go service.
+  - pgledger: SQL functions; still to evaluate if reused later.
+- Chosen: a minimal double-entry schema with database constraints. Balance is enforced by a
+  deferred constraint trigger; a unique key on (payout, event) blocks double posting;
+  amounts are BIGINT rupiah.
+- Why build: the ledger is what the project demonstrates. Volumes are tiny.
+
+**D8. Payout provider: Xendit, v3 API, test mode.**
+- Options:
+  - Midtrans Payouts: its sandbox documents no way to force a failure, since every test
+    account completes.
+  - Flip for Business: failures are forced only by hand in its dashboard.
+  - DOKU: not researched.
+- Why Xendit: its test mode forces real failure codes with set account numbers, and it has
+  idempotency keys and a transactions API for reconciliation.
+- The owner creates the test account; the key lives in `.env` only.
+
+**D9. Failure simulator: a fake bank built as a small FastAPI app.**
+- Options: WireMock (a Java server; scenario logic is awkward for webhook timing); only
+  network fault injection (can't produce reversals or webhook duplicates).
+- Why build: no test mode simulates reversals, late or duplicate webhooks, holidays, or the
+  RTGS cut-off. The fake bank speaks Xendit v3 shapes so the same client code hits both.
+
+**D10. Agent tools: a new narrow MCP server (official MCP SDK) behind mcp-security-gateway.**
+- Options: MCP-backbone's read-only SQL tools.
+- Rejected: free-form SQL over payment data widens what the agent can read. Least privilege
+  is the point.
+- The tools:
+  - `get_supplier`;
+  - `find_purchase_order`;
+  - `find_delivery_note`;
+  - `list_paid_invoices(supplier)`;
+  - `draft_payout`.
+
+**D11. Amount parsing: copy Yosan's parser with attribution.**
+- Files: `amount.py`, `numbers.py`, `spelled.py` from ava-finance-agent at commit `e57dde8`.
+  They import only the standard library and each other.
+- Options:
+  - a git dependency: rejected, because it pulls in the whole Yosan app and its dependencies;
+  - asking Yosan to publish the parser as its own package: rejected for now, as it adds work
+    to that project;
+  - writing a new parser: rejected under the reuse rule.
+- The commit message cites the repo and commit. Fixes found here are reported to Yosan's
+  owner, not forked.
+
+**D12. Evals: agent-eval-harness as a pinned git dev dependency, with a new suite.**
+- CI compares committed run files, so it needs no API key.
+
+**D13. Tracing: the OpenTelemetry SDK with agent-observability's GenAI conventions and its
+Jaeger viewer.**
+
+**D14. Cost cap: a small budget module in Postgres.**
+- Design: the monthly cap is spent as a daily slice (Yosan's D65 design, re-implemented),
+  priced from a file in agent-eval-harness's `prices.yaml` format.
+- Option rejected: the LiteLLM proxy, which is another service and heavier than one cap needs.
+
+**D15. Synthetic documents: own generator on Faker (`id_ID`), num2words, WeasyPrint and
+Augraphy.**
+- CORD and the Mendeley receipts are a style and noise reference only (CC BY 4.0,
+  attributed).
+- Rejected: using them as the eval set, since they're retail receipts, not supplier
+  invoices.
+- Not used: SROIE and DocILE, whose licences are unclear.
+
+**D16. Approval screen: Vue 3, TypeScript, Tailwind, Vite.**
+- One page. Rejected: server-rendered templates, which aren't the owner's frontend stack.
+
+**D17. Deploy: Docker Compose on the small shared server, behind its existing reverse proxy.**
+- Option rejected: free managed tiers, whose services sleep and whose databases are limited.
+- The public demo pays the fake bank only. Xendit test mode is run from the owner's machine.
+- Demo logins are ordinary seeded users with no special code path.
+
+**D18. Spend: $2 total for live model calls.** Each paid run is approved first. CI and the
+public demo replay recorded runs.
+
+**D19. Maker-checker.**
+- The person who submits a pack can't approve its payouts.
+- The agent has no approve, pay or edit-bank-details tool.
+- Enforced by the API and by tests, not by the prompt.
+
+**D20. Post on provider success, park the money in transit.**
+- Payout creation moves the amount from Utang Usaha to Dana dalam Perjalanan. Success
+  clears it to the provider balance; failure returns it to Utang Usaha.
+- A reversal is a new entry. Nothing posted is edited.
+
+## Reuse map
+
+| Part | Reused from | How | Version |
+|---|---|---|---|
+| Tool security: auth, deny-by-default policy, injection detection, audit log | [mcp-security-gateway](https://github.com/NabilRobert/mcp-security-gateway) | separate container (service) in Compose, with a policy file allowing only the five tools | `origin/main` at `18cd6f9` |
+| Eval runner and regression gate | [agent-eval-harness](https://github.com/NabilRobert/agent-eval-harness) | pinned git dev dependency; new suite in `evals/`; `agent-eval compare` in CI | `3db2af7` |
+| Trace conventions and viewer | [agent-observability](https://github.com/NabilRobert/agent-observability) | follow `docs/conventions.md`; run `viewer/compose.yaml` | `dba3961` |
+| Amount parser | [ava-finance-agent](https://github.com/NabilRobert/ava-finance-agent) (Yosan) | copied files with attribution (D11) | `e57dde8` |
+| Cost-cap design | Yosan `limits/budget.py` (D65) and agent-eval-harness `prices.yaml` | re-implemented design; same prices-file format | — |
+| Regression debugging (later) | [agent-bisect](https://github.com/NabilRobert/agent-bisect) | CLI on failing eval runs, if needed | `ecd4924` |
+| Read-only SQL tools | [MCP-backbone](https://github.com/NabilRobert/MCP-backbone) | **not reused** for the agent (D10); its query-guard approach informs the tools' input checks | — |
+
+## Open questions
+
+1. **Xendit v3 domestic routing:** which `routing_type_1` value a domestic IDR bank uses
+   (probably SWIFT/BIC). Check in the dynamic schema sheet before slice 6.
+2. **Xendit fee:** the per-payout fee in Indonesia. The pricing page didn't load; Rp2.500 is
+   from a marketing page.
+3. **Real Coretax faktur PDF layout:** no public copy was readable. A redacted real one would
+   settle the template.
+4. **Bank statement descriptions:** real Indonesian *mutasi* line formats, for the
+   statement side of reconciliation.
+5. **PER-12/PJ/2026:** what it changed in PER-11/PJ/2025 (in force 1 Oct 2026).
+6. **PPN rounding:** confirm the rounding rule for PPN and PPh 23 in the regulation text, not
+   only from secondary sources.
