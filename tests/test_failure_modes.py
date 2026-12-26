@@ -196,10 +196,11 @@ def test_rtgs_payout_after_cutoff_waits_then_settles(
     with fakebank_at(api_url, MONDAY_AFTER_CUTOFF, monkeypatch, holidays=[]) as bank_url:
         started = time.monotonic()
         payout_id, status = pay(session, bank_url, [{}], amount=RTGS_AMOUNT)
+        elapsed = time.monotonic() - started
         # Its webhook's workflow reads this bank, so it must end before the bank stops.
         finish_event_workflows(session, payout_id, count=1)
     assert status == "succeeded"
-    assert time.monotonic() - started >= QUEUED_SETTLE_SECONDS
+    assert elapsed >= QUEUED_SETTLE_SECONDS
     assert posted_events(session, payout_id) == PAID
 
 
@@ -210,8 +211,9 @@ def test_rtgs_payout_on_a_holiday_waits_then_settles(
     with fakebank_at(api_url, holiday_morning, monkeypatch, holidays=[NEW_YEAR]) as bank_url:
         started = time.monotonic()
         payout_id, status = pay(session, bank_url, [{}], amount=RTGS_AMOUNT)
+        elapsed = time.monotonic() - started
         # Its webhook's workflow reads this bank, so it must end before the bank stops.
         finish_event_workflows(session, payout_id, count=1)
     assert status == "succeeded"
-    assert time.monotonic() - started >= QUEUED_SETTLE_SECONDS
+    assert elapsed >= QUEUED_SETTLE_SECONDS
     assert posted_events(session, payout_id) == PAID

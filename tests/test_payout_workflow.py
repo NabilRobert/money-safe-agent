@@ -87,14 +87,14 @@ def test_submit_finds_an_attempt_the_provider_already_has(
     assert submit_attempt_step(attempt) == first_send.payout_id
 
 
-def wait_for_status(session: Session, payout_id: UUID, wanted: str, seconds: float) -> str:
-    """Poll the payout's status until it is `wanted` or time runs out; returns the last seen."""
+def wait_for_workflow_end(workflow_id: str, seconds: float) -> str:
+    """Poll the workflow's DBOS status until it ends or time runs out; returns the last seen."""
     deadline = time.monotonic() + seconds
     status = ""
     while time.monotonic() < deadline:
-        session.expire_all()
-        status = session.get_one(Payout, payout_id).status
-        if status == wanted:
+        workflow = DBOS.get_workflow_status(workflow_id)
+        status = workflow.status if workflow is not None else ""
+        if status in ("SUCCESS", "ERROR"):
             break
         time.sleep(0.1)
     return status
@@ -103,15 +103,20 @@ def wait_for_status(session: Session, payout_id: UUID, wanted: str, seconds: flo
 def test_webhook_wakes_the_waiting_workflow(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With polling slowed to a minute, only the fake bank's webhook can finish it quickly."""
+    """With polling slowed to a minute, only the webhook's wake-up can end it quickly.
+
+    The provider-event workflow would settle the payout's row without the wake-up, so the
+    test watches the payout workflow itself end, not the row.
+    """
     monkeypatch.setenv("PAYOUT_POLL_INTERVAL_SECONDS", str(SLOW_POLL_SECONDS))
     get_settings.cache_clear()
     payout_id = add_approved_payout(session)
     with SetWorkflowID(workflow_id_for(payout_id)):
         handle = DBOS.start_workflow(pay_payout, str(payout_id))
     try:
-        status = wait_for_status(session, payout_id, "succeeded", WAKE_DEADLINE_SECONDS)
-        assert status == "succeeded"
+        ended = wait_for_workflow_end(workflow_id_for(payout_id), WAKE_DEADLINE_SECONDS)
+        assert ended == "SUCCESS"
+        assert handle.get_result() == "succeeded"
     finally:
         # If the webhook didn't wake it, the workflow is still waiting out its minute, and
         # DBOS.cancel_workflow doesn't interrupt a recv in progress: wake it by hand so it

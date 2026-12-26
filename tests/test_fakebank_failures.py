@@ -75,7 +75,7 @@ def test_wrong_holder_name_fails_with_account_name_mismatch() -> None:
 
 
 def test_name_check_ignores_case_and_spacing() -> None:
-    assert is_same_name("CV CONTOH  SINAR ABADI", "cv contoh sinar abadi")
+    assert is_same_name("CV Contoh  Sinar ABADI", "cv CONTOH sinar abadi")
     assert not is_same_name("CV CONTOH SINAR ABADI", "CV CONTOH SINAR")
 
 
