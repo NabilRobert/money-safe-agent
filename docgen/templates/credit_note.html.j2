@@ -1,0 +1,17 @@
+{#- A credit note for returned goods: it lowers what the buyer owes on one invoice. -#}
+{% extends "base.html.j2" %}
+{% import "_parts.html.j2" as parts with context %}
+{% set cn = pack.credit_note %}
+{% block body %}
+  <h1>{{ t.credit_note | upper }}</h1>
+  {{ parts.party(pack.supplier, None) }}
+  {{ parts.party(pack.buyer, t.bill_to) }}
+  <table class="meta">
+    <tr><td>{{ t.number }}</td><td>{{ cn.number }}</td></tr>
+    <tr><td>{{ t.date }}</td><td>{{ day(cn.issued_on) }}</td></tr>
+    <tr><td>{{ t.for_invoice }}</td><td>{{ cn.invoice_number }}</td></tr>
+    <tr><td>{{ t.reason }}</td><td>{{ cn.reason }}</td></tr>
+    <tr><td>{{ t.amount }}</td><td><strong>{{ rupiah(cn.amount) }}</strong></td></tr>
+  </table>
+  {{ parts.signature(pack.supplier.signer, t) }}
+{% endblock %}

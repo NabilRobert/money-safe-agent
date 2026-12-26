@@ -1,0 +1,27 @@
+{#- A small trader's handwritten nota: few fields, a handwriting font, amounts as written.
+    The font list falls back to any cursive font the machine has. -#}
+{% extends "base.html.j2" %}
+{% set inv = pack.invoice %}
+{% block font %}"Caveat", "Bradley Hand", "Noteworthy", "Comic Neue", cursive{% endblock %}
+{% block style %}
+  body { font-size: 15pt; color: #1d2a6b; }
+  .lines td, .lines th { border-bottom: 1px dotted #8a8fb5; background: none; }
+  h1 { font-size: 24pt; }
+{% endblock %}
+{% block body %}
+  <h1>NOTA</h1>
+  <p>{{ pack.supplier.name }} — {{ pack.supplier.city }}</p>
+  <p>No. {{ inv.number }} &nbsp; {{ t.date }}: {{ day(inv.issued_on) }}</p>
+  <p>{{ t.bill_to }} {{ pack.buyer.name }}</p>
+  <table class="lines">
+    <tr><th>{{ t.item }}</th><th class="num">{{ t.quantity }}</th><th class="num">{{ t.amount }}</th></tr>
+    {% for line in inv.lines %}
+    <tr><td>{{ line.description }} @ {{ rupiah(line.unit_price) }}</td><td class="num">{{ line.quantity }} {{ line.unit }}</td><td class="num">{{ rupiah(line.amount) }}</td></tr>
+    {% endfor %}
+    <tr><td colspan="2"><strong>{{ t.total }}</strong></td><td class="num"><strong>{{ rupiah(inv.total) }}</strong></td></tr>
+  </table>
+  <p>{{ t.in_words }}: {{ terbilang(inv.total) }}</p>
+  <p>{{ inv.pay_to.bank_name }} {{ inv.pay_to.account_number }} a.n. {{ inv.pay_to.holder_name }}</p>
+  {% for note in inv.notes %}<p>{{ note }}</p>{% endfor %}
+  <p style="margin-top: 14mm">{{ pack.supplier.signer }}</p>
+{% endblock %}

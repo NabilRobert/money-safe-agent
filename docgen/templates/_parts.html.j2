@@ -1,0 +1,58 @@
+{#- Pieces the documents share. Each takes its data as arguments. -#}
+{% macro party(p, heading) -%}
+<div class="party">
+  {% if heading %}<div class="muted">{{ heading }}</div>{% endif %}
+  <strong>{{ p.name }}</strong><br>
+  {{ p.street }}<br>{{ p.city }} {{ p.postcode }}
+  {% if p.npwp %}<br>NPWP: {{ p.npwp }}{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro line_table(lines, t, show_prices=True) -%}
+<table class="lines">
+  <thead><tr>
+    <th>{{ t.item }}</th><th class="num">{{ t.quantity }}</th><th>{{ t.unit }}</th>
+    {% if show_prices %}<th class="num">{{ t.unit_price }}</th><th class="num">{{ t.amount }}</th>{% endif %}
+  </tr></thead>
+  <tbody>
+  {% for line in lines %}
+    <tr>
+      <td>{{ line.description }}</td><td class="num">{{ line.quantity }}</td><td>{{ line.unit }}</td>
+      {% if show_prices %}<td class="num">{{ rupiah(line.unit_price) }}</td><td class="num">{{ rupiah(line.amount) }}</td>{% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{%- endmacro %}
+
+{% macro totals(invoice, t) -%}
+<table class="totals">
+  <tr><td>{{ t.subtotal }}</td><td class="num">{{ rupiah(invoice.dpp) }}</td></tr>
+  {% if invoice.ppn %}<tr><td>{{ t.ppn }} 12% × 11/12</td><td class="num">{{ rupiah(invoice.ppn) }}</td></tr>{% endif %}
+  {% if invoice.down_payment %}<tr><td>{{ t.down_payment }}</td><td class="num">{{ rupiah(-invoice.down_payment) }}</td></tr>{% endif %}
+  <tr class="grand"><td>{{ t.total }}</td><td class="num">{{ rupiah(invoice.total) }}</td></tr>
+</table>
+{%- endmacro %}
+
+{% macro payment(account, t) -%}
+<div class="party">
+  <div class="muted">{{ t.payment_info }}</div>
+  {{ t.bank }}: {{ account.bank_name }}<br>
+  {{ t.account_number }}: {{ account.account_number }}<br>
+  {{ t.account_holder }}: {{ account.holder_name }}
+</div>
+{%- endmacro %}
+
+{% macro notes(invoice, t) -%}
+{% if invoice.notes %}<div class="notes"><div class="muted">{{ t.notes }}</div>
+  {% for note in invoice.notes %}<p>{{ note }}</p>{% endfor %}</div>{% endif %}
+{%- endmacro %}
+
+{% macro signature(signer, t, with_meterai=False) -%}
+<div class="sign" style="position: relative;">
+  {{ t.regards }},
+  <div class="space"></div>
+  {% if with_meterai %}<div class="stamp" style="left: 2mm; top: 6mm;">METERAI<br>ELEKTRONIK<br>10000</div>{% endif %}
+  <u>{{ signer }}</u>
+</div>
+{%- endmacro %}

@@ -1,0 +1,16 @@
+{#- The buyer's purchase order: what was ordered, at what price, on what terms. -#}
+{% extends "base.html.j2" %}
+{% import "_parts.html.j2" as parts with context %}
+{% set po = pack.purchase_order %}
+{% block body %}
+  <h1>{{ t.purchase_order | upper }}</h1>
+  {{ parts.party(pack.buyer, None) }}
+  {{ parts.party(pack.supplier, t.supplier) }}
+  <table class="meta">
+    <tr><td>{{ t.number }}</td><td>{{ po.number }}</td></tr>
+    <tr><td>{{ t.date }}</td><td>{{ day(po.issued_on) }}</td></tr>
+    <tr><td>{{ t.terms }}</td><td>NET {{ po.payment_terms_days }} {{ t.days }}</td></tr>
+  </table><br>
+  {{ parts.line_table(po.lines, t) }}
+  {{ parts.signature(pack.buyer.signer, t) }}
+{% endblock %}

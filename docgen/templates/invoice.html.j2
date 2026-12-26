@@ -1,0 +1,60 @@
+{#- The supplier's invoice in one of three layouts, following the field order of the
+    published templates (04): classic as Jurnal's, tabular as Accurate's, bilingual as
+    Paper.id's. Nothing changes between layouts except order and emphasis. -#}
+{% extends "base.html.j2" %}
+{% import "_parts.html.j2" as parts with context %}
+{% set inv = pack.invoice %}
+{% block body %}
+{% if pack.rendering.layout == "classic" %}
+  <h1>{{ t.invoice | upper }}</h1>
+  {{ parts.party(pack.supplier, None) }}
+  {{ parts.party(pack.buyer, t.bill_to) }}
+  <table class="meta">
+    <tr><td>{{ t.number }}</td><td>{{ inv.number }}</td></tr>
+    <tr><td>{{ t.date }}</td><td>{{ day(inv.issued_on) }}</td></tr>
+    <tr><td>{{ t.due_date }}</td><td>{{ day(inv.due_on) }}</td></tr>
+    <tr><td>{{ t.po_reference }}</td><td>{{ inv.po_number }}</td></tr>
+    <tr><td>{{ t.delivery_reference }}</td><td>{{ inv.delivery_number }}</td></tr>
+  </table>
+  <br>
+  {{ parts.line_table(inv.lines, t) }}
+  {{ parts.totals(inv, t) }}
+  <p><span class="muted">{{ t.in_words }}:</span> <em>{{ terbilang(inv.total) }}</em></p>
+  {{ parts.payment(inv.pay_to, t) }}
+  {{ parts.notes(inv, t) }}
+  {{ parts.signature(pack.supplier.signer, t, inv.has_e_meterai) }}
+{% elif pack.rendering.layout == "tabular" %}
+  <table><tr>
+    <td style="width:55%">{{ parts.party(pack.supplier, None) }}</td>
+    <td><h1>{{ t.invoice }}</h1>{{ parts.party(pack.buyer, t.bill_to) }}</td>
+  </tr></table>
+  {{ parts.line_table(inv.lines, t) }}
+  {{ parts.totals(inv, t) }}
+  {{ parts.notes(inv, t) }}
+  <table class="meta">
+    <tr><td>{{ t.number }}</td><td>{{ inv.number }}</td><td>{{ t.date }}</td><td>{{ day(inv.issued_on) }}</td></tr>
+    <tr><td>{{ t.po_reference }}</td><td>{{ inv.po_number }}</td><td>{{ t.due_date }}</td><td>{{ day(inv.due_on) }}</td></tr>
+    <tr><td>{{ t.delivery_reference }}</td><td colspan="3">{{ inv.delivery_number }}</td></tr>
+  </table>
+  {{ parts.payment(inv.pay_to, t) }}
+  {{ parts.signature(pack.supplier.signer, t, inv.has_e_meterai) }}
+{% else %}
+  <table><tr>
+    <td><h1>{{ t.invoice }}</h1>
+      <table class="meta">
+        <tr><td>{{ t.number }}</td><td>{{ inv.number }}</td></tr>
+        <tr><td>{{ t.po_reference }}</td><td>{{ inv.po_number }}</td></tr>
+        <tr><td>{{ t.date }}</td><td>{{ day(inv.issued_on) }}</td></tr>
+        <tr><td>{{ t.due_date }}</td><td>{{ day(inv.due_on) }}</td></tr>
+      </table></td>
+    <td style="width:45%">{{ parts.party(pack.supplier, None) }}</td>
+  </tr></table>
+  {{ parts.party(pack.buyer, t.bill_to) }}
+  <p class="muted">{{ t.delivery_reference }}: {{ inv.delivery_number }}</p>
+  {{ parts.line_table(inv.lines, t) }}
+  {{ parts.notes(inv, t) }}
+  {{ parts.totals(inv, t) }}
+  {{ parts.payment(inv.pay_to, t) }}
+  {{ parts.signature(pack.supplier.signer, t, inv.has_e_meterai) }}
+{% endif %}
+{% endblock %}
