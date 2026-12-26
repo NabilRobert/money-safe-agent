@@ -1,0 +1,76 @@
+# The whole stack: Postgres, the migration job, the API, the worker and the fake bank.
+#   cp .env.example .env   # then set POSTGRES_PASSWORD
+#   docker compose up -d --build
+# Only the API is published, on APP_PUBLISH (loopback by default). On the shared server
+# the existing reverse proxy forwards HTTPS to it (docs/deploy.md).
+name: money-safe-agent
+
+x-app: &app
+  build: .
+  image: money-safe-agent:local
+  environment:
+    DATABASE_URL: postgresql+psycopg://money_safe:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/money_safe
+    PROVIDER_BASE_URL: http://fakebank:8100
+    PROVIDER_SECRET_KEY: ${PROVIDER_SECRET_KEY:-xnd_development_fakebank}
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_USER: money_safe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: money_safe
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "money_safe"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    mem_limit: 256m
+
+  migrate:
+    <<: *app
+    command: ["money-safe", "migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    mem_limit: 256m
+
+  app:
+    <<: *app
+    command: ["uvicorn", "app.api.main:api", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "${APP_PUBLISH:-127.0.0.1:8020}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    mem_limit: 192m
+
+  worker:
+    <<: *app
+    command: ["money-safe", "worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      fakebank:
+        condition: service_started
+    mem_limit: 256m
+
+  fakebank:
+    <<: *app
+    command: ["uvicorn", "fakebank.app:app", "--host", "0.0.0.0", "--port", "8100"]
+    environment:
+      FAKEBANK_SETTLE_AFTER_SECONDS: ${FAKEBANK_SETTLE_AFTER_SECONDS:-2}
+    mem_limit: 128m
+
+volumes:
+  pgdata:
