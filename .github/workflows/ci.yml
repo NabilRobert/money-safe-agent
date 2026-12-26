@@ -1,0 +1,52 @@
+# Lint, types, schema drift and tests on every push and pull request, against a
+# throwaway Postgres. MONEY_SAFE_REQUIRE_DB turns a missing database into a failure
+# instead of a skip. No secrets and no model calls.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          # A throwaway server for the tests only, never real data.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 55460:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MONEY_SAFE_REQUIRE_DB: "1"
+      MONEY_SAFE_TEST_ADMIN_URL: postgresql://postgres@localhost:55460/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.1"
+      # --locked fails if uv.lock no longer matches pyproject.toml.
+      - run: uv sync --locked --python 3.12
+      - name: Lint (ruff, with the complexity rules)
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Types (pyright strict)
+        run: uv run pyright
+      - name: Table classes match the migrations (alembic check)
+        env:
+          DATABASE_URL: postgresql+psycopg://postgres@localhost:55460/postgres
+          PROVIDER_SECRET_KEY: xnd_development_ci
+        run: uv run alembic upgrade head && uv run alembic check
+      - name: Tests
+        run: uv run pytest
