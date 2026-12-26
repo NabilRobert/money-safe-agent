@@ -32,6 +32,9 @@ jobs:
       MONEY_SAFE_TEST_ADMIN_URL: postgresql://postgres@localhost:55460/postgres
     steps:
       - uses: actions/checkout@v4
+      # Pango and a font for WeasyPrint, which renders the generator's documents (D15).
+      - name: System libraries for the document generator
+        run: sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.1"

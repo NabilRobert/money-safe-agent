@@ -12,10 +12,10 @@ WORKDIR /app
 RUN useradd --uid 1000 --create-home app
 # Dependencies first, so a code-only change reuses this layer.
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-dev --no-install-project
+RUN uv sync --locked --no-default-groups --no-install-project
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
 COPY fakebank ./fakebank
-RUN uv sync --locked --no-dev
+RUN uv sync --locked --no-default-groups
 USER app

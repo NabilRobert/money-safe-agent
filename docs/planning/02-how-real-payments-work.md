@@ -67,6 +67,11 @@ in force 22 May 2025 and amended by
   - code, serial number and date;
   - the signer.
 - **Signature (Pasal 38):** electronic.
+- **Rounding (Pasal 129(2)–(3)):** DPP, PPN and PPnBM on a faktur are whole rupiah,
+  rounded to the nearest; halves round up.
+- **Transaction code for DPP nilai lain 11/12:** 04, as DJP stated to the press
+  ([DDTC News, 2 Jan 2025](https://news.ddtc.co.id/berita/nasional/1807950/ppn-dihitung-dengan-dpp-1112-dari-harga-jual-djp-kode-fakturnya-04)).
+  The code list in Lampiran D wasn't readable *(unverified on a primary page)*.
 - **Taxpayer IDs:** a company's NPWP is 16 digits, the old 15-digit number with a leading 0.
   Individuals use their NIK. The 15-digit format ended on 30 Jun 2024
   ([PMK 136/2023](https://jdih.kemenkeu.go.id/download/50006df6-b9c4-4079-b7d9-33590e3fb6ee/2023pmkeuangan136.pdf)).

@@ -135,6 +135,10 @@ Augraphy.**
 - Rejected: using them as the eval set, since they're retail receipts, not supplier
   invoices.
 - Not used: SROIE and DocILE, whose licences are unclear.
+- Built in slice 3 (2026-12-26): Augraphy's last release (8.2.6) is from Dec 2023. It was
+  kept after a check showed it working with numpy 2.5 and seedable. It is a dev-only
+  dependency and is easy to replace. Two traps are worked around in `docgen/noise.py`: it
+  writes images into `./augraphy_cache/`, and its seed is global (D27).
 
 **D16. Approval screen: Vue 3, TypeScript, Tailwind, Vite.**
 - One page. Rejected: server-rendered templates, which aren't the owner's frontend stack.
@@ -216,6 +220,37 @@ public demo replay recorded runs. Kept on 2026-12-26, which D21 makes possible.
 - The payout's account always comes from the supplier record, in code.
 - Why: a second layer under the gateway's injection check. Security comes from what the
   model can't do, not only from what a filter catches (CaMeL, [09](09-related-research.md)).
+
+**D27. Document generator: answer key first, a committed manifest, and rules from the
+regulations.**
+- **Answer key first:** each pack is a Pydantic model (`docgen/keys.py`) built before
+  anything is rendered; rendering only reads it.
+- **What's committed:** `evals/devset-v1/manifest.json` (ids, cases, seeds and answer-key
+  hashes) is committed. The rendered PDFs and images (25 MB for 60 packs) are not; one
+  command rebuilds them.
+  - Rejected: committing the rendered files (generated bulk); committing nothing (a
+    generator change could silently change the split).
+- **Libraries:**
+  - Jinja2 for templates. Its autoescaping keeps case 14's injected text as text.
+  - pypdfium2 rasterises PDF pages for the noise step; it is already pdfplumber's
+    dependency.
+  - Both sit in a `docgen` dependency group with Faker, num2words, WeasyPrint and
+    Augraphy. The server image installs none of them (`--no-default-groups`).
+  - Rejected: ReportLab (layouts drawn in code rather than written as HTML templates).
+- **Rules, checked 2026-12-26:**
+  - *Rounding:* DPP and PPN on a faktur are whole rupiah, rounded to the nearest, halves
+    up (PER-11/PJ/2025 Pasal 129(2)–(3)). `app/tax.py` follows it; the generator and the
+    payout checks share that module.
+  - *Transaction code:* 04 for DPP nilai lain 11/12, as DJP's head of public relations
+    stated to the press (DDTC News, 2 Jan 2025). The code list itself, in PER-11
+    Lampiran D, was not readable *(unverified on a primary page)*.
+  - *Banks:* only the five whose account lengths Xendit publishes (BCA, BRI, Mandiri, BNI,
+    Permata). Their sandi and BIC come from BCA's bank-code list, which matches Bank
+    Indonesia's BI-FAST list.
+  - *Region codes:* all 18 kabupaten/kota codes checked against cahyadsn/wilayah
+    (Kepmendagri 300.2.2-2138/2025).
+- **Splits:** the dev split has 60 packs: 4 per case, plus one more for each safety case.
+  The 280-pack test split is frozen with its own seed in the eval slice.
 
 ## Reuse map
 

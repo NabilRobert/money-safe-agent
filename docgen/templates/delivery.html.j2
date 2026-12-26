@@ -1,0 +1,20 @@
+{#- A surat jalan (goods) or BAST (a service): what was received, signed by both sides.
+    It carries no prices, as a delivery note doesn't. -#}
+{% extends "base.html.j2" %}
+{% import "_parts.html.j2" as parts with context %}
+{% set note = pack.delivery %}
+{% block body %}
+  <h1>{{ (t.surat_jalan if note.kind == "surat_jalan" else t.bast) | upper }}</h1>
+  {{ parts.party(pack.supplier, None) }}
+  {{ parts.party(pack.buyer, t.bill_to) }}
+  <table class="meta">
+    <tr><td>{{ t.number }}</td><td>{{ note.number }}</td></tr>
+    <tr><td>{{ t.date }}</td><td>{{ day(note.received_on) }}</td></tr>
+    <tr><td>{{ t.po_reference }}</td><td>{{ note.po_number }}</td></tr>
+  </table><br>
+  {{ parts.line_table(note.lines, t, show_prices=False) }}
+  <table style="margin-top: 14mm"><tr>
+    <td class="sign">{{ t.delivered_by }}<div class="space"></div><u>{{ pack.supplier.signer }}</u></td>
+    <td class="sign">{{ t.received_by }}<div class="space"></div><u>{{ pack.buyer.signer }}</u></td>
+  </tr></table>
+{% endblock %}

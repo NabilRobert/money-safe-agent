@@ -7,12 +7,14 @@ double-entry ledger the database itself keeps balanced, and nightly reconciliati
 **The claim it proves:** no payout is ever paid twice, lost or booked wrong, even when a
 step fails partway.
 
-Status: **slice 2 of 8, a fake bank that fails like the real one.** An approved payout,
-entered by hand, runs through the workflow to a fake bank and is booked in the ledger.
-The fake bank times out, returns 500s, sends webhooks late, twice or out of order,
-reverses payouts, rejects wrong names and queues RTGS after the cut-off, and the ledger
-still balances; so it does after the worker is killed mid-payout
-(`ops/crash-demo.sh`). No AI yet; that comes in week 2. The plan is in [docs/planning/](docs/planning/README.md).
+Status: **slice 3 of 8, a document generator and dev set.** An approved payout, entered
+by hand, runs through the workflow to a fake bank and is booked in the ledger, and the
+ledger stays balanced through every failure the fake bank can throw, including a worker
+killed mid-payout (`ops/crash-demo.sh`). Slice 3 adds `docgen/`, which writes synthetic
+Indonesian supplier packs (PO, delivery note, invoice, faktur pajak) answer key first, as
+PDFs or scanned, photographed and handwritten images: 60 dev packs across the 14 eval
+cases ([docs/generator.md](docs/generator.md)). No AI yet; that comes in slice 4. The plan
+is in [docs/planning/](docs/planning/README.md).
 All data is synthetic, and money moves only in a fake bank or Xendit test mode.
 
 ## Run it
@@ -45,6 +47,15 @@ docker run -d --name money-safe-test-db -p 127.0.0.1:55460:5432 -e POSTGRES_HOST
 MONEY_SAFE_TEST_ADMIN_URL=postgresql://postgres@localhost:55460/postgres uv run pytest
 ```
 
+The document generator's render tests need the Pango library: `brew install pango` on
+macOS, then run the tests as `uv run --env-file docgen/macos.env pytest ...` (macOS hides
+Homebrew's library path from `uv run`); on Debian or Ubuntu, `apt-get install
+libpango-1.0-0 libpangoft2-1.0-0`. To build the 60 dev packs into `data/devset-v1/`:
+
+```bash
+uv run --env-file docgen/macos.env money-safe-docgen generate
+```
+
 CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) and
 `alembic check` ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
@@ -59,12 +70,17 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `create-payout`, `pending-workflows` |
 | `migrations/` | Alembic; the first migration holds the ledger's database rules |
 | `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |
+| `app/tax.py` | PPN, DPP nilai lain and PPh 23 in whole rupiah; the generator and the checks share it |
+| `docgen/` | The synthetic document generator: answer keys (`cases.py`, `build.py`), rule checks (`rules.py`), rendering (`render.py`, `noise.py`, `templates/`), the `money-safe-docgen` command |
+| `evals/devset-v1/` | The dev split's manifest: pack ids, cases, seeds and answer-key hashes |
+| `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2) |
 | `ops/` | `crash-demo.sh` (kill the worker mid-payout) and the reverse-proxy example |
 | `tests/` | pytest and Hypothesis, against a throwaway Postgres |
 | `docs/guide.md` | How one payout flows through the code, a glossary, where to change things |
+| `docs/generator.md` | How a document pack is made, case by case, and where to change it |
 | `docs/api.md` | Every endpoint, its caller and auth, and the slice that delivers it |
 | `docs/deploy.md` | Deploying on the shared server |
-| `docs/planning/` | The plan, the slices and the decisions (D1–D26) |
+| `docs/planning/` | The plan, the slices and the decisions (D1–D27) |
 
 ## Licence
 

@@ -7,6 +7,8 @@ endpoint, its caller and auth, and the slice that brings it, is in [api.md](api.
 There is no AI yet. A person enters an approved payout by hand; later slices add the
 agent that drafts it and the screen where a second person approves it. Slice 2 made the
 fake bank fail the way the real provider does, and the payout state machine that copes.
+Slice 3 made the synthetic supplier documents the agent will read; how a pack is made has
+its own guide, [generator.md](generator.md).
 
 ## The flow of one payout
 

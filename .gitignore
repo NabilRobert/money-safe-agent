@@ -29,3 +29,6 @@ node_modules/
 *.sql.gz
 *.dump
 .DS_Store
+
+# Generated document packs (money-safe-docgen generate); rebuilt from the committed manifest.
+data/

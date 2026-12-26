@@ -113,10 +113,29 @@ files.
 
 1. **Rule checker:** every generated document passes the regulatory checks in
    [02](02-how-real-payments-work.md), except the deliberate breaks in cases 9–11.
+   *Built in slice 3:* `docgen/rules.py`, run over 25 packs of every case in the tests.
+   The only rules broken are those of cases 10, 11 and 13, which break them on purpose.
+   Case 9 breaks no rule, since a duplicate shows only in the payment history.
 2. **Blind test** *(planned: a tester who works with Indonesian invoices is still needed)*:
    mix 10 generated invoices with 10 public real or template examples, kept
    privately and never committed. Someone who works with Indonesian invoices tries to pick
    the real ones. The confusion rate is reported.
+   *Slice 3 sample review (2026-12-26),* done by Claude, not by a tester; the blind test
+   above still needs one. 10 dev invoices covered every layout and style, plus a PO,
+   delivery note, faktur, credit note and account letter. They were compared with the
+   field order of the Jurnal, Accurate and Paper.id templates.
+   - Every field those templates show is present, in their order, except discounts and
+     logos, which the generator doesn't make.
+   - Fixed after the review:
+     - the faktur printed the pack's amount style ("IDR 34,749,000"), but a DJP form has
+       one format;
+     - the nota printed "Bank Bank Mandiri";
+     - an early scan setting erased whole lines.
+   - Known gaps:
+     - no company stamp or logo;
+     - no discounts;
+     - the handwriting font depends on the machine;
+     - every line of a pack's PO matches its invoice except in cases 10 and 13.
 3. **Gap check:** compare the agent's accuracy on the clean generated case with a handful of
    public real samples. A large gap means the generated data is too easy, and the generator
    gets harder.
@@ -143,7 +162,9 @@ an open question in [08](08-decisions.md).
 | [num2words](https://pypi.org/project/num2words/) `id` | terbilang | LGPL (used unmodified as a dependency) |
 | [WeasyPrint](https://pypi.org/project/weasyprint/) | HTML to PDF | BSD |
 | [Augraphy](https://github.com/sparkfish/augraphy) | scan and photo noise | MIT |
-| [pdfplumber](https://github.com/jsvine/pdfplumber) | text from PDFs (reading ladder) | MIT |
+| [Jinja2](https://pypi.org/project/Jinja2/) | the document templates (autoescaped) | BSD |
+| [pypdfium2](https://pypi.org/project/pypdfium2/) | PDF page to image, before noise | Apache 2.0 / BSD |
+| [pdfplumber](https://github.com/jsvine/pdfplumber) | text from PDFs (reading ladder; the render tests) | MIT |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) via pytesseract | OCR for scans (reading ladder) | Apache 2.0 |
 | [BI-FAST participant list](https://www.bi.go.id/id/fungsi-utama/sistem-pembayaran/ritel/infrastruktur/Documents/List-Peserta-BI-FAST.pdf) | bank names and codes | public document |
 | [cahyadsn/wilayah](https://github.com/cahyadsn/wilayah) | 2025 region codes for addresses | MIT |

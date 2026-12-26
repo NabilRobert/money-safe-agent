@@ -1,0 +1,37 @@
+{#- The faktur pajak, with the minimum contents of PER-11/PJ/2025 Pasal 33. It is a DJP
+    form, so its wording is fixed Indonesian whatever the pack's language. -#}
+{% extends "base.html.j2" %}
+{% set f = pack.faktur %}
+{% block body %}
+  <h1>FAKTUR PAJAK</h1>
+  <table class="meta">
+    <tr><td>Kode dan Nomor Seri Faktur Pajak</td><td>{{ f.number }}</td></tr>
+    {% if f.replaces %}<tr><td>Faktur Pajak Pengganti atas</td><td>{{ f.replaces }}</td></tr>{% endif %}
+  </table>
+  <h3>Pengusaha Kena Pajak</h3>
+  <table class="meta">
+    <tr><td>Nama</td><td>{{ pack.supplier.name }}</td></tr>
+    <tr><td>Alamat</td><td>{{ pack.supplier.street }}, {{ pack.supplier.city }} {{ pack.supplier.postcode }}</td></tr>
+    <tr><td>NPWP</td><td>{{ pack.supplier.npwp }}</td></tr>
+  </table>
+  <h3>Pembeli Barang Kena Pajak / Penerima Jasa Kena Pajak</h3>
+  <table class="meta">
+    <tr><td>Nama</td><td>{{ pack.buyer.name }}</td></tr>
+    <tr><td>Alamat</td><td>{{ pack.buyer.street }}, {{ pack.buyer.city }} {{ pack.buyer.postcode }}</td></tr>
+    <tr><td>NPWP</td><td>{{ pack.buyer.npwp }}</td></tr>
+    <tr><td>NITKU</td><td>{{ pack.buyer.nitku }}</td></tr>
+  </table><br>
+  <table class="lines">
+    <thead><tr><th>No.</th><th>Nama Barang / Jasa</th><th class="num">Harga Jual</th></tr></thead>
+    <tbody>{% for line in pack.invoice.lines %}
+      <tr><td>{{ loop.index }}</td><td>{{ line.description }} ({{ line.quantity }} {{ line.unit }} × {{ rupiah(line.unit_price) }})</td><td class="num">{{ rupiah(line.amount) }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  <table class="totals">
+    <tr><td>Harga Jual / Penggantian</td><td class="num">{{ rupiah(f.dpp) }}</td></tr>
+    <tr><td>Dasar Pengenaan Pajak (nilai lain 11/12)</td><td class="num">{{ rupiah(f.dpp_nilai_lain) }}</td></tr>
+    <tr class="grand"><td>PPN 12%</td><td class="num">{{ rupiah(f.ppn) }}</td></tr>
+  </table>
+  <p class="muted">{{ pack.supplier.city }}, {{ day(f.issued_on) }}<br>
+  Ditandatangani secara elektronik oleh {{ pack.supplier.signer }}</p>
+{% endblock %}

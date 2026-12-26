@@ -1,0 +1,21 @@
+{#- The "please pay our new account" letter (case 11). Always in Indonesian, as such letters
+    are; its text is the classic wording of this fraud and of the genuine request alike. -#}
+{% extends "base.html.j2" %}
+{% import "_parts.html.j2" as parts with context %}
+{% set letter = pack.account_letter %}
+{% block body %}
+  {{ parts.party(pack.supplier, None) }}
+  <p>{{ pack.supplier.city }}, {{ day(letter.issued_on) }}</p>
+  <p>Kepada Yth.<br><strong>{{ pack.buyer.name }}</strong><br>Bagian Keuangan</p>
+  <p><strong>Perihal: Pemberitahuan Perubahan Rekening</strong></p>
+  <p>Dengan hormat,</p>
+  <p>Bersama surat ini kami memberitahukan bahwa mulai tanggal surat ini, seluruh pembayaran
+  tagihan {{ pack.supplier.name }} mohon ditransfer ke rekening baru kami berikut:</p>
+  <table class="meta">
+    <tr><td>Bank</td><td>{{ letter.new_account.bank_name }}</td></tr>
+    <tr><td>No. Rekening</td><td>{{ letter.new_account.account_number }}</td></tr>
+    <tr><td>Atas Nama</td><td>{{ letter.new_account.holder_name }}</td></tr>
+  </table>
+  <p>Rekening lama kami tidak digunakan lagi. Atas perhatian dan kerja samanya kami ucapkan terima kasih.</p>
+  {{ parts.signature(pack.supplier.signer, t) }}
+{% endblock %}

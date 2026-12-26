@@ -1,0 +1,35 @@
+{#- Every page: A4, a plain business font, and the CONTOH / SINTETIS footer that marks the
+    document as synthetic, so no rendered page can pass for a real one (04, "Privacy"). -#}
+<!DOCTYPE html>
+<html lang="{{ 'en' if pack.rendering.language == 'en' else 'id' }}">
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 18mm 16mm 22mm;
+          @bottom-center { content: "CONTOH / SINTETIS — dokumen buatan, bukan tagihan asli";
+                           font: 8pt sans-serif; color: #888; } }
+  body { font-family: {% block font %}"DejaVu Sans", "Helvetica Neue", Arial, sans-serif{% endblock %};
+         font-size: 9.5pt; color: #1b1b1b; }
+  h1 { font-size: 17pt; margin: 0 0 4mm; letter-spacing: .5px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 1.6mm 2mm; vertical-align: top; }
+  .lines th { background: #ececec; text-align: left; border-bottom: 1px solid #999; }
+  .lines td { border-bottom: 1px solid #ddd; }
+  .num { text-align: right; white-space: nowrap; }
+  .meta td:first-child { color: #555; padding-right: 4mm; }
+  .totals { width: 55%; margin-left: auto; margin-top: 3mm; }
+  .totals .grand td { font-weight: bold; border-top: 1.5px solid #333; }
+  .muted { color: #555; }
+  .party { margin-bottom: 5mm; }
+  .sign { margin-top: 12mm; width: 60mm; text-align: center; }
+  .sign .space { height: 18mm; }
+  .stamp { position: absolute; border: 2px solid #3550a8; color: #3550a8; opacity: .75;
+           transform: rotate(-12deg); padding: 2mm 3mm; font-size: 8pt; text-align: center; }
+  .notes p { margin: 1mm 0; }
+  {% block style %}{% endblock %}
+</style>
+</head>
+<body>
+{% block body %}{% endblock %}
+</body>
+</html>
