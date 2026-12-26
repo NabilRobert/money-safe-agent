@@ -10,7 +10,7 @@ The public demo pays the fake bank only. Xendit test mode is run from a laptop (
 
 | Part | Reachable from | How |
 |---|---|---|
-| API | the internet, HTTPS only | the server's reverse proxy → `APP_PUBLISH` |
+| API and provider webhook | the internet, HTTPS only | the server's reverse proxy → `APP_PUBLISH`; the webhook checks `x-callback-token` |
 | Worker | nowhere | it reads the queue in Postgres and calls the fake bank |
 | Fake bank | the compose network only | `http://fakebank:8100` |
 | Postgres | the compose network only | `db:5432` |
@@ -24,8 +24,9 @@ and the internet can't.
 1. **A name.** Point `payouts.example.com` at the server.
 2. **The code.** Clone the repo on the server.
 3. **The secrets.** `cp .env.example .env`, `chmod 600 .env`, then set `POSTGRES_PASSWORD`
-   (from `openssl rand -hex 24`) and `APP_PUBLISH`. Never paste a secret into a chat or a
-   commit. Delete the last three lines of `.env`; they are for running outside Docker.
+   and `PROVIDER_CALLBACK_TOKEN` (each from `openssl rand -hex 24`) and `APP_PUBLISH`.
+   Never paste a secret into a chat or a commit. Delete the last three lines of `.env`;
+   they are for running outside Docker.
 4. **Start it.**
 
    ```bash
@@ -37,13 +38,13 @@ and the internet can't.
    ```
 
    `migrate` should show "Exited (0)", `app` "healthy", and the rest "running". Check memory
-   with `docker stats --no-stream` against the `mem_limit` in `compose.yaml` (about 230 MB
+   with `docker stats --no-stream` against the `mem_limit` in `compose.yaml` (about 260 MB
    in all when idle, measured on 2026-12-26).
 5. **HTTPS.** Add `ops/Caddyfile.example`'s block to the reverse proxy's configuration,
    with `APP_PUBLISH` as the upstream. Validate the configuration, then reload the proxy;
    don't restart it.
-6. **Check it.** `curl https://payouts.example.com/health` answers `{"status":"ok"}`. Then
-   run one payout as in the README and open `/payouts/<id>`.
+6. **Check it.** `curl https://payouts.example.com/readyz` answers `{"status":"ready"}`.
+   Then run one payout as in the README and open `/v1/payouts/<id>`.
 
 ## Updating
 

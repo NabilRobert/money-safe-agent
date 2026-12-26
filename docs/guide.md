@@ -1,7 +1,8 @@
 # Guide: how one payout moves through the code
 
 This guide follows one real payout from the command line to the ledger. It is kept in
-step with the code: a change that makes it wrong updates it in the same PR.
+step with the code: a change that makes it wrong updates it in the same PR. Every
+endpoint, its caller and auth, and the slice that brings it, is in [api.md](api.md).
 
 Slice 1 has no AI. A person enters an approved payout by hand; later slices add the
 agent that drafts it and the screen where a second person approves it.
@@ -15,6 +16,7 @@ sequenceDiagram
     participant DB as Postgres
     participant W as Worker (DBOS)
     participant Bank as Fake bank
+    participant API as API (webhook)
     Ops->>CLI: money-safe create-payout ... --drafted-by sari --approved-by budi
     CLI->>DB: insert payout, status approved
     CLI->>DB: enqueue workflow payout-<id> (DBOS queue)
@@ -26,8 +28,11 @@ sequenceDiagram
     W->>DB: note po-..., status submitted
     loop 3. until SUCCEEDED or FAILED
         W->>Bank: GET /v3/payouts/po-...
-        W->>W: DBOS.sleep (durable)
+        W->>W: DBOS.recv: wait for a wake-up, or the poll interval
     end
+    Bank->>API: webhook v3_payout.succeeded
+    API->>DB: store raw event once, reply 200
+    API->>W: wake payout-<id> (DBOS message)
     W->>DB: 4. post "settled", close attempt, status succeeded
 ```
 
@@ -35,7 +40,7 @@ sequenceDiagram
    calls `app/payouts/hand_entry.py: insert_approved_payout`. The row is written with
    status `approved`, a drafter and an approver. The database refuses it if they are the
    same person (the `maker_checker` constraint, D19).
-2. **Queue it.** `hand_entry.py: enqueue_payout` puts the workflow `pay_payout` on DBOS's
+2. **Queue it.** `app/payouts/dbos_client.py: enqueue_payout` puts the workflow `pay_payout` on DBOS's
    `payouts` queue, which lives in Postgres. The workflow id is `payout-<payout id>`, so
    queueing the same payout twice runs it once.
 3. **The worker picks it up.** `money-safe worker` runs `app/worker.py: run_worker`,
@@ -53,15 +58,25 @@ sequenceDiagram
       `idempotency-key`. Then `attempts.py: record_acceptance` stores the provider's id
       and marks the payout `submitted`.
    3. **Wait.** `wait_for_outcome` reads the payout's status with
-      `read_provider_status_step` until it is SUCCEEDED or FAILED, sleeping with
-      `DBOS.sleep` between reads. Slice 2 adds webhooks and sends unknown statuses to
+      `read_provider_status_step` until it is SUCCEEDED or FAILED. Between reads it waits
+      in `DBOS.recv` for a wake-up message, or the poll interval, whichever comes first.
+      The webhook (step 4 below) sends the wake-up. Either way the status is read from the
+      provider, never taken from the webhook. Slice 2 sends unknown statuses to
       `manual_review`.
    4. **Settle or release.** `finish_attempt_step` calls `attempts.py: finish_attempt`. It
       posts `settled` (Dr Kliring Payout / Cr Saldo Provider) on success, or `released`
       (Dr Kliring Payout / Cr Utang Usaha) on failure, closes the attempt and sets the
       payout's status.
-4. **Look at it.** `GET /payouts/{id}` (`app/api/main.py: read_payout`) shows the
-   payout, its attempts and its ledger lines.
+4. **The webhook.** When the payout settles, the fake bank POSTs a `v3_payout.succeeded`
+   event to `/webhooks/xendit/payouts` (`app/api/routes/webhooks.py:
+   receive_payout_event`). It checks `x-callback-token` in constant time
+   (`app/providers/webhooks.py: is_valid_callback_token`), stores the raw body once per
+   (provider payout id, status) (`store_event`), replies 200, and only then wakes the
+   workflow (`dbos_client.py: wake_payout_workflow`).
+5. **Look at it.** `GET /v1/payouts/{id}` (`app/api/routes/payouts.py`, logic in
+   `app/payouts/service.py: read_payout`) shows the payout, its attempts and its ledger
+   entries. `GET /v1/ledger/entries?payout_id=` (`app/ledger/service.py: list_entries`)
+   shows the entries alone.
 
 ### Why a step can run twice, and why that is safe
 
@@ -119,6 +134,12 @@ A database superuser can still switch triggers off; the app's login should never
 | Durable sleep | `DBOS.sleep`: a wait that survives a restart | `wait_for_outcome` |
 | Fake bank | A small app that speaks Xendit's v3 payout API, for tests and the demo (D9) | `fakebank/` |
 | Xendit v3 | The payout provider's API: `POST /v3/payouts`, `GET /v3/payouts/{id}`, `GET /transactions` | `app/providers/` |
+| Webhook | The provider calling us when a payout's status changes | `app/api/routes/webhooks.py` |
+| Callback token | The shared secret in the `x-callback-token` header that proves a webhook came from the provider | `PROVIDER_CALLBACK_TOKEN` |
+| Constant-time compare | Comparing secrets so the time taken doesn't reveal how much matched | `is_valid_callback_token` |
+| Wake-up message | A DBOS message (`DBOS.recv` / `DBOSClient.send`) that ends a workflow's wait early | `PROVIDER_EVENT_TOPIC` |
+| Problem response | An error body in `application/problem+json`: title, status, and a detail saying what to do | `app/api/problems.py` |
+| Route, service | A route file only reads the request and calls a service function, which holds the logic | `app/api/routes/`, `*/service.py` |
 
 ## Where to change things
 
@@ -136,6 +157,10 @@ A database superuser can still switch triggers off; the app's login should never
 - **The provider request shape:** `app/providers/xendit_schemas.py`. The client and the
   fake bank both use it.
 - **How fast the fake bank settles:** `FAKEBANK_SETTLE_AFTER_SECONDS`.
+- **A new endpoint:** a thin route in `app/api/routes/`, logic in the area's service
+  module, and its row in [api.md](api.md). Errors raise `ProblemError`.
+- **The webhook token:** `PROVIDER_CALLBACK_TOKEN` (the fake bank sends the same value as
+  `FAKEBANK_CALLBACK_TOKEN`).
 - **A database rule:** a new Alembic migration in `migrations/versions/`; never edit an
   applied one. `alembic check` in CI catches table classes that drift from migrations.
 
@@ -152,6 +177,9 @@ A database superuser can still switch triggers off; the app's login should never
   changes the code while a payout is mid-flight leaves that workflow pending. Slice 2,
   which adds the crash tests, decides how deploys drain or upgrade (DBOS's
   `application_version` or `auto_upgrade` settings).
+- **Cancelling doesn't interrupt a wait.** `DBOS.cancel_workflow` stops a workflow at its
+  next step; one blocked in `DBOS.recv` keeps waiting until the timeout. To end a wait
+  now, send it the wake-up message (the wake-up test does this in its clean-up).
 - **Steps use their own transactions, not DBOS datasource transactions.** DBOS 3.9 can
   record a database step's result in the same transaction (`SQLAlchemyDatasource`), but
   making one connects to the database when the module is imported. Here each step is
