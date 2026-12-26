@@ -1,7 +1,7 @@
 # API
 
 This describes the whole system, so later slices follow it. Each endpoint is marked with
-the slice that delivers it; **slice 1 is built**, the rest is the plan
+the slice that delivers it; **slices 1 and 2 are built**, the rest is the plan
 ([03](planning/03-architecture-and-slices.md)). FastAPI serves the live OpenAPI docs at
 `/docs`.
 
@@ -47,12 +47,13 @@ a client set `succeeded` directly.
 | `POST /v1/payouts/{id}/approvals` | Records who approved, when, and which draft version. 403 if the caller drafted it; 409 if it is flagged or its state changed. Takes `Idempotency-Key` | 4 |
 | `GET /v1/payouts/{id}/approvals` | The approval history | 4 |
 | `POST /v1/payouts/{id}/rejections` | Needs a reason | 4 |
-| `POST /v1/payouts/{id}/attempts` | A new attempt after a retryable failure; approver only (D22). The rule lands in slice 2, the route with sign-in in 4 | 4 |
-| `POST /v1/payouts/{id}/reviews` | A person's verdict from `manual_review`: succeeded, failed or retry, with the reason | 4 |
+| `POST /v1/payouts/{id}/attempts` | A new attempt after a failure that needs a person; approver only (D22). Slice 2 retries TEMPORARY_TRANSFER_ERROR and INSUFFICIENT_BALANCE on its own; the route with sign-in comes in 4 | 4 |
+| `POST /v1/payouts/{id}/reviews` | A person's verdict from `manual_review`: succeeded, failed or retry, with the reason. Slice 2 builds the state and its moves (`app/payouts/states.py`), not the route | 4 |
 
 In slice 1 an approved payout is entered with the CLI (`money-safe create-payout`).
 
-`GET /v1/payouts/{id}` in slice 1 returns:
+`GET /v1/payouts/{id}` returns (`review_reason` says why a payout is in `manual_review`;
+null otherwise):
 
 ```json
 {
@@ -61,6 +62,7 @@ In slice 1 an approved payout is entered with the CLI (`money-safe create-payout
   "amount": 10900000,
   "description": "CONTOH INV-001",
   "status": "succeeded",
+  "review_reason": null,
   "drafted_by": "sari",
   "approved_by": "budi",
   "attempts": [
@@ -117,22 +119,65 @@ account number (D26).
 2. Store the raw body once, de-duplicated on (provider payout id, status). 400 if the
    body isn't a payout event.
 3. Return 200 at once.
-4. After the response, wake the payout's workflow (a DBOS message).
+4. After the response, queue the provider-event workflow for the stored event (slice 2;
+   slice 1 only woke the payout workflow).
 
-The request never changes a payout or the ledger. The woken workflow reads the status
-from the provider itself, so a forged or stale event can't settle anything. Slice 2 adds
-the state machine: out-of-order events, REVERSED after SUCCEEDED, unknown statuses to
-`manual_review`.
+The request never changes a payout or the ledger. The provider-event workflow
+(`app/payouts/event_workflow.py`) reads the attempt's payout from the provider itself and
+checks it carries the attempt's `reference_id`, so a forged or stale event can't settle
+anything. It applies the result through the state machine, then wakes the payout
+workflow if it is still waiting:
+
+- an event older than what is applied (FAILED after SUCCEEDED) is ignored;
+- REVERSED after SUCCEEDED posts the reversal entry, even days later;
+- an unknown status or failure code sends the payout to `manual_review`, never to
+  success;
+- an event for a reference we never sent stays stored for reconciliation (slice 7).
+
+Event names are stored as sent, so a new one Xendit adds is kept, not refused.
 
 ## Fake bank (Xendit v3 shapes)
 
 | Endpoint | What it does | Slice |
 |---|---|---|
 | `POST /v3/payouts` | Accept a payout; same key and body return the first one, same key with another body is 409 | **1** |
-| `GET /v3/payouts/{id}` | The payout; SUCCEEDED once the settle delay has passed | **1** |
+| `GET /v3/payouts/{id}` | The payout: ACCEPTED, REQUESTED, then its final status once the settle delay has passed | **1** |
 | `GET /transactions?reference_id=` | The lookup that runs before any send or retry | **1** |
-| Webhook to `FAKEBANK_CALLBACK_URL` | `v3_payout.succeeded`, once, when the payout settles | **1** |
-| Scenario control (internal only) | Pick a failure mode per request | 2 |
+| Webhook to `FAKEBANK_CALLBACK_URL` | One event per status change Xendit notifies (succeeded, failed, reversed, rejected, pending compliance), delivered as the scenario says | **1**, 2 |
+| `PUT /control/accounts/{account_number}` | Scenario control, internal only: how payouts to this account behave. 204 | **2** |
+
+### Scenario control (internal only)
+
+The fake bank is never published or proxied: it listens on the compose network only, and
+so does this route. Tests and `ops/crash-demo.sh` call it; the app never does. The body
+(`fakebank/scenarios.py: AccountSetup`):
+
+```json
+{
+  "holder_name": "CV CONTOH SINAR ABADI",
+  "scenarios": [
+    {"final_status": "FAILED", "failure_code": "TEMPORARY_TRANSFER_ERROR"},
+    {"final_status": "SUCCEEDED", "accept_fault": "none", "webhooks": "duplicate"}
+  ]
+}
+```
+
+- `holder_name`: the name the bank holds for the account. A payout naming anyone else
+  fails with ACCOUNT_NAME_MISMATCH. Null accepts any name.
+- `scenarios`: each new payout to the account takes the next one; the last repeats. A
+  payout keeps its scenario for every retry of its `reference_id`.
+  - `final_status`: the status it ends in; REVERSED means SUCCEEDED, then REVERSED. Any
+    string works, so a test can send a status Xendit doesn't have.
+  - `failure_code`: with FAILED.
+  - `accept_fault`: `none`, `timeout_after_accept` (accepted, but the reply comes after the
+    client's timeout) or `server_error` (500, nothing accepted). First request only.
+  - `webhooks`: `on_time`, `late`, `duplicate` (three of each) or `out_of_order` (newest
+    first).
+
+Two failures need no scenario, because they follow from the payout itself: above Rp250
+juta the payout goes by RTGS, and one sent after 14:00 WIB, at a weekend or on a date in
+`FAKEBANK_HOLIDAYS` waits for the next business day (compressed to
+`FAKEBANK_QUEUED_SETTLE_SECONDS`).
 
 **Why `/transactions` and not `GET /v3/payouts?reference_id=`:** Xendit's v3 API has no
 lookup of a payout by reference (checked 2026-12-26; v3 has create, get by id, cancel and

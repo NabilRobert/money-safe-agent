@@ -56,6 +56,13 @@ approved on 2026-12-25. D21–D26, and the changes to D5, D10, D17 and D20, were
 - Trap recorded: DBOS steps run **at least once**. The payout submit step must check the provider
   by `reference_id` before sending again.
 - DBOS's self-hosted Conductor and console are proprietary and **not used**.
+- Built in slice 2 (2026-12-26): DBOS resumes a workflow only under the version that
+  started it, and its default version is a hash of the code, so any deploy would strand a
+  payout mid-flight. The version is pinned in settings (`WORKFLOW_VERSION`) and bumped only
+  when the workflows' steps change, after draining (`money-safe pending-workflows`,
+  docs/deploy.md). Rejected: DBOS's hash default, for the reason above; running old and new
+  workers side by side on every deploy, too heavy for the shared server (kept as the
+  fallback for a bump that can't wait).
 
 **D7. Ledger: built in Postgres.**
 - Options:
@@ -184,6 +191,11 @@ public demo replay recorded runs. Kept on 2026-12-26, which D21 makes possible.
   D7 key with the attempt added. Each attempt reserves, then settles or releases, so a retry
   after FAILED can reserve again. A second partial unique index allows at most one
   succeeded attempt per payout, so "paid twice" is refused by the database too.
+- Built in slice 2 (2026-12-26): only TEMPORARY_TRANSFER_ERROR and INSUFFICIENT_BALANCE
+  open the next attempt on their own, after `PAYOUT_RETRY_DELAY_SECONDS` and up to
+  `PAYOUT_MAX_ATTEMPTS`. The state machine also allows submitted -> succeeded, which the
+  03 diagram doesn't draw: a poll can miss REQUESTED and see SUCCEEDED first. Provider
+  news is applied by reading the provider, never from a webhook's body.
 
 **D23. Bank-account changes: their own maker-checker flow, a call-back and a 24-hour hold.**
 - Options: let the agent change it (rejected: the agent never changes bank details); let

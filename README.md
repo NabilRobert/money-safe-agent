@@ -7,9 +7,12 @@ double-entry ledger the database itself keeps balanced, and nightly reconciliati
 **The claim it proves:** no payout is ever paid twice, lost or booked wrong, even when a
 step fails partway.
 
-Status: **slice 1 of 8, the deployed skeleton.** An approved payout, entered by hand,
-runs through the workflow to a fake bank and is booked in the ledger. No AI yet; that
-comes in week 2. The plan is in [docs/planning/](docs/planning/README.md).
+Status: **slice 2 of 8, a fake bank that fails like the real one.** An approved payout,
+entered by hand, runs through the workflow to a fake bank and is booked in the ledger.
+The fake bank times out, returns 500s, sends webhooks late, twice or out of order,
+reverses payouts, rejects wrong names and queues RTGS after the cut-off, and the ledger
+still balances; so it does after the worker is killed mid-payout
+(`ops/crash-demo.sh`). No AI yet; that comes in week 2. The plan is in [docs/planning/](docs/planning/README.md).
 All data is synthetic, and money moves only in a fake bank or Xendit test mode.
 
 ## Run it
@@ -49,13 +52,14 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 
 | Folder | What it does |
 |---|---|
-| `app/payouts/` | The payout workflow (`workflow.py`, DBOS), attempts (`attempts.py`), hand entry |
+| `app/payouts/` | The payout workflows (`workflow.py`, `event_workflow.py`, DBOS), the state machine (`states.py`, `outcomes.py`, `progress.py`), attempts, hand entry |
 | `app/ledger/` | The double-entry tables and `post_payout_entry` |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
 | `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)) |
-| `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `create-payout` |
+| `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `create-payout`, `pending-workflows` |
 | `migrations/` | Alembic; the first migration holds the ledger's database rules |
-| `fakebank/` | A stand-in provider speaking Xendit v3 shapes |
+| `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |
+| `ops/` | `crash-demo.sh` (kill the worker mid-payout) and the reverse-proxy example |
 | `tests/` | pytest and Hypothesis, against a throwaway Postgres |
 | `docs/guide.md` | How one payout flows through the code, a glossary, where to change things |
 | `docs/api.md` | Every endpoint, its caller and auth, and the slice that delivers it |
