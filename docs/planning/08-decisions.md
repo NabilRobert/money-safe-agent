@@ -1,7 +1,8 @@
 # 08. Phase 5 decisions
 
 Each decision lists the options considered, the one chosen, and why. Decisions D1–D20 were
-approved on 2026-12-25.
+approved on 2026-12-25. D21–D26, and the changes to D10, D17 and D20, were approved on
+2026-12-26 after a review of the whole plan.
 
 ## Target and scope
 
@@ -80,11 +81,15 @@ approved on 2026-12-25.
 - Rejected: free-form SQL over payment data widens what the agent can read. Least privilege
   is the point.
 - The tools:
+  - `read_document`: the only way document text reaches the model, so the gateway's
+    injection check scans it;
   - `get_supplier`;
   - `find_purchase_order`;
   - `find_delivery_note`;
   - `list_paid_invoices(supplier)`;
-  - `draft_payout`.
+  - `draft_payout`: a supplier id, invoice ids and the fields read; no account number (D26).
+- Code runs the lookups before the agent starts (D21); the lookup tools stay for the cases
+  where the agent needs more.
 
 **D11. Amount parsing: copy Yosan's parser with attribution.**
 - Files: `amount.py`, `numbers.py`, `spelled.py` from ava-finance-agent at commit `e57dde8`.
@@ -122,10 +127,10 @@ Augraphy.**
 **D17. Deploy: Docker Compose on the small shared server, behind its existing reverse proxy.**
 - Option rejected: free managed tiers, whose services sleep and whose databases are limited.
 - The public demo pays the fake bank only. Xendit test mode is run from the owner's machine.
-- Demo logins are ordinary seeded users with no special code path.
+- Demo logins are ordinary seeded users with no special code path (D25).
 
 **D18. Spend: $2 total for live model calls.** Each paid run is approved first. CI and the
-public demo replay recorded runs.
+public demo replay recorded runs. Kept on 2026-12-26, which D21 makes possible.
 
 **D19. Maker-checker.**
 - The person who submits a pack can't approve its payouts.
@@ -133,18 +138,70 @@ public demo replay recorded runs.
 - Enforced by the API and by tests, not by the prompt.
 
 **D20. Post on provider success, park the money in transit.**
-- Payout creation moves the amount from Utang Usaha to Dana dalam Perjalanan. Success
-  clears it to the provider balance; failure returns it to Utang Usaha.
+- Payout creation moves the amount from Utang Usaha to Kliring Payout, a clearing account.
+  Success clears it to the provider balance; failure returns it to Utang Usaha.
 - A reversal is a new entry. Nothing posted is edited.
+- Renamed on 2026-12-26 from *Dana dalam Perjalanan*, which in Indonesian practice usually
+  names an asset (cash in transit), while this balance is credit-side.
+
+## Added on 2026-12-26
+
+**D21. Reading: code first, the model last.**
+- Options:
+  - the model reads every document in a loop of about 6 calls: about $0.02–0.03 a pack on
+    gpt-5-mini (estimated), so one full eval would cost about $6, over the cap;
+  - a shorter loop with lookups in code: about $0.006 a pack.
+- Chosen: the reading ladder in [03](03-architecture-and-slices.md) step 2. Lookups run in
+  code before the model. gpt-5-nano by default; gpt-5-mini only where nano fails the eval.
+- Why:
+  - It follows Yosan's rules-before-model design, which cut its model calls by about half.
+  - Even the best multimodal models get 3–13% of invoice fields wrong (Berghaus et al.
+    2025, [09](09-related-research.md)).
+  - It keeps spend inside D18 and gives a measured headline: the share of packs needing no
+    model call.
+- Given up: fewer model calls make it less of an "agent". The eval's forced-model mode
+  still measures the model's own accuracy.
+- Libraries: pdfplumber (MIT) for PDF text; Tesseract (Apache 2.0) through pytesseract for
+  OCR. Rejected: PaddleOCR and docTR, which pull in a deep-learning runtime too heavy for the
+  shared server.
+- The cost figures are estimates until five packs are measured (about $0.15, approved
+  first).
+
+**D22. Payout attempts with their own idempotency keys.**
+- Each submit is an attempt row; `idempotency-key` and `reference_id` are
+  `<payout id>-<attempt>`. A partial unique index allows one open attempt per payout.
+- Rejected: one key per payout, because a retry after FAILED would get the old failed
+  payout back and silently do nothing.
+
+**D23. Bank-account changes: their own maker-checker flow, a call-back and a 24-hour hold.**
+- Options: let the agent change it (rejected: the agent never changes bank details); let
+  one AP user change it alone (rejected: the single-person fraud route).
+- Chosen: the flow in [03](03-architecture-and-slices.md#changing-a-suppliers-bank-account-d23).
+
+**D24. Duplicate check: normalised invoice numbers, plus same amount within 30 days.**
+- Exact matching misses the common case: the same invoice re-sent as `INV001` instead of
+  `INV-001`. The amount rule flags a possible duplicate for a person; it never blocks alone.
+
+**D25. Public demo: two seeded accounts and a nightly reset.**
+- The sign-in page lists "Sari, AP staff" and "Budi, finance manager". A scheduled job
+  outside the app restores the demo database from seed every night.
+- Rejected: a role switch inside the app, which would be a special code path; per-visitor
+  sandboxes, which are more machinery than a demo needs.
+
+**D26. `draft_payout` takes no account number.**
+- The payout's account always comes from the supplier record, in code.
+- Why: a second layer under the gateway's injection check. Security comes from what the
+  model can't do, not only from what a filter catches (CaMeL, [09](09-related-research.md)).
 
 ## Reuse map
 
 | Part | Reused from | How | Version |
 |---|---|---|---|
-| Tool security: auth, deny-by-default policy, injection detection, audit log | [mcp-security-gateway](https://github.com/NabilRobert/mcp-security-gateway) | separate container (service) in Compose, with a policy file allowing only the five tools | `origin/main` at `18cd6f9` |
+| Tool security: auth, deny-by-default policy, injection detection, audit log | [mcp-security-gateway](https://github.com/NabilRobert/mcp-security-gateway) | separate container (service) in Compose, with a policy file allowing only the six tools | `origin/main` at `18cd6f9` |
 | Eval runner and regression gate | [agent-eval-harness](https://github.com/NabilRobert/agent-eval-harness) | pinned git dev dependency; new suite in `evals/`; `agent-eval compare` in CI | `3db2af7` |
 | Trace conventions and viewer | [agent-observability](https://github.com/NabilRobert/agent-observability) | follow `docs/conventions.md`; run `viewer/compose.yaml` | `dba3961` |
 | Amount parser | [ava-finance-agent](https://github.com/NabilRobert/ava-finance-agent) (Yosan) | copied files with attribution (D11) | `e57dde8` |
+| Rules-before-model reading | Yosan's fewer-model-calls design | design followed (D21); no code copied | — |
 | Cost-cap design | Yosan `limits/budget.py` (D65) and agent-eval-harness `prices.yaml` | re-implemented design; same prices-file format | — |
 | Regression debugging (later) | [agent-bisect](https://github.com/NabilRobert/agent-bisect) | CLI on failing eval runs, if needed | `ecd4924` |
 | Read-only SQL tools | [MCP-backbone](https://github.com/NabilRobert/MCP-backbone) | **not reused** for the agent (D10); its query-guard approach informs the tools' input checks | — |
@@ -156,9 +213,13 @@ public demo replay recorded runs.
 2. **Xendit fee:** the per-payout fee in Indonesia. The pricing page didn't load; Rp2.500 is
    from a marketing page.
 3. **Real Coretax faktur PDF layout:** no public copy was readable. A redacted real one would
-   settle the template.
+   settle the template, and show whether its QR code still returns the fields, as the old
+   e-Faktur QR did (ladder step 2).
 4. **Bank statement descriptions:** real Indonesian *mutasi* line formats, for the
    statement side of reconciliation.
 5. **PER-12/PJ/2026:** what it changed in PER-11/PJ/2025 (in force 1 Oct 2026).
 6. **PPN rounding:** confirm the rounding rule for PPN and PPh 23 in the regulation text, not
    only from secondary sources.
+7. **Duplicate-payment rate:** the 0.8–2% figure in [01](01-problem.md) is a practitioner
+   survey quoted second-hand; no peer-reviewed rate was found.
+8. **Blind realism test:** planned, but it needs a tester who works with Indonesian invoices.
