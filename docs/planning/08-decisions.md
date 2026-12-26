@@ -1,7 +1,7 @@
 # 08. Phase 5 decisions
 
 Each decision lists the options considered, the one chosen, and why. Decisions D1–D20 were
-approved on 2026-12-25. D21–D26, and the changes to D10, D17 and D20, were approved on
+approved on 2026-12-25. D21–D26, and the changes to D5, D10, D17 and D20, were approved on
 2026-12-26 after a review of the whole plan.
 
 ## Target and scope
@@ -36,6 +36,14 @@ approved on 2026-12-25. D21–D26, and the changes to D10, D17 and D20, were app
 - Why LangGraph: the most-named agent framework in the target region's public posts and
   postings. Its graph states map cleanly onto the draft → check → flag steps.
 - Rejected: PydanticAI (not named by any target); a hand-written loop (framework rule).
+- Model client: the official `openai` Python SDK, with `base_url` set to Sumopod's
+  OpenAI-compatible endpoint. Nothing is installed until slice 4.
+  - Model ids follow agent-eval-harness `prices.yaml`: `openai-api/sumopod/gpt-5-nano` by
+    default, `gpt-5-mini` only where nano fails the eval (D21).
+  - LangGraph nodes call the SDK directly.
+  - Rejected: `langchain-openai`. LangGraph doesn't need LangChain's model classes, and the
+    wrapper adds a large dependency tree. The SDK's response `usage` also feeds the spend
+    table (D14) directly.
 
 **D6. Durable workflow: DBOS Transact (Python).**
 - Licence and activity: MIT; version 3.9.0 released 18 Dec 2026; about 3 stable releases a
