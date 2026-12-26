@@ -1,0 +1,58 @@
+"""Configuration read from the environment (or `.env`), checked once at start-up.
+
+Every process (API, worker, CLI, migrations) reads the same settings, so one `.env`
+configures the whole stack. `.env.example` lists every name with a placeholder.
+"""
+
+from functools import lru_cache
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Xendit prefixes live secret keys like this; test keys say "development" (D3).
+LIVE_KEY_PREFIX = "xnd_production_"
+
+# Poll every 10 seconds for up to 3 hours: RTGS can take about 2 hours (02, §4), so this
+# covers the slowest rail with room to spare. Slice 2 replaces most polling with webhooks.
+DEFAULT_POLL_INTERVAL_SECONDS = 10.0
+DEFAULT_MAX_POLLS = 1080
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # The application tables (ledger, payouts). A SQLAlchemy URL: postgresql+psycopg://...
+    database_url: str
+    # Where DBOS keeps its workflow checkpoints. Empty means the same database as the app,
+    # in DBOS's own `dbos` schema.
+    dbos_system_database_url: str = ""
+    # The payout provider: the fake bank, or Xendit in test mode (slice 6).
+    provider_base_url: str = "http://fakebank:8100"
+    provider_secret_key: str = Field(min_length=1)
+    # The webhook's x-callback-token, from the provider's dashboard. Empty refuses every
+    # webhook, so a missing setting never leaves the endpoint open.
+    provider_callback_token: str = ""
+    payout_poll_interval_seconds: float = Field(default=DEFAULT_POLL_INTERVAL_SECONDS, gt=0)
+    payout_max_polls: int = Field(default=DEFAULT_MAX_POLLS, gt=0)
+
+    @field_validator("provider_secret_key")
+    @classmethod
+    def refuse_live_key(cls, key: str) -> str:
+        if key.startswith(LIVE_KEY_PREFIX):
+            raise ValueError(
+                "PROVIDER_SECRET_KEY is a live Xendit key: this project runs on test-mode "
+                "money only (D3). Put a test key in .env."
+            )
+        return key
+
+    @property
+    def dbos_database_url(self) -> str:
+        """DBOS takes a plain postgresql:// URL, without SQLAlchemy's driver suffix."""
+        url = self.dbos_system_database_url or self.database_url
+        return url.replace("postgresql+psycopg://", "postgresql://", 1)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    # pyright can't see that BaseSettings fills required fields from the environment.
+    return Settings()  # pyright: ignore[reportCallIssue]

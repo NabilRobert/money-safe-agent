@@ -1,0 +1,61 @@
+# Deploying
+
+The stack runs with Docker Compose on one small shared server, behind the reverse proxy
+already running there (D17). Nothing in this repo names the server. `payouts.example.com`
+stands for the real name.
+
+The public demo pays the fake bank only. Xendit test mode is run from a laptop (D17).
+
+## What is reachable
+
+| Part | Reachable from | How |
+|---|---|---|
+| API and provider webhook | the internet, HTTPS only | the server's reverse proxy → `APP_PUBLISH`; the webhook checks `x-callback-token` |
+| Worker | nowhere | it reads the queue in Postgres and calls the fake bank |
+| Fake bank | the compose network only | `http://fakebank:8100` |
+| Postgres | the compose network only | `db:5432` |
+
+`APP_PUBLISH` is `127.0.0.1:8020` by default. When the reverse proxy runs in a container,
+set it to the Docker bridge's address and a free port instead, so the proxy can reach it
+and the internet can't.
+
+## First deploy
+
+1. **A name.** Point `payouts.example.com` at the server.
+2. **The code.** Clone the repo on the server.
+3. **The secrets.** `cp .env.example .env`, `chmod 600 .env`, then set `POSTGRES_PASSWORD`
+   and `PROVIDER_CALLBACK_TOKEN` (each from `openssl rand -hex 24`) and `APP_PUBLISH`.
+   Never paste a secret into a chat or a commit. Delete the last three lines of `.env`;
+   they are for running outside Docker.
+4. **Start it.**
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   ```bash
+   docker compose ps -a
+   ```
+
+   `migrate` should show "Exited (0)", `app` "healthy", and the rest "running". Check memory
+   with `docker stats --no-stream` against the `mem_limit` in `compose.yaml` (about 260 MB
+   in all when idle, measured on 2026-12-26).
+5. **HTTPS.** Add `ops/Caddyfile.example`'s block to the reverse proxy's configuration,
+   with `APP_PUBLISH` as the upstream. Validate the configuration, then reload the proxy;
+   don't restart it.
+6. **Check it.** `curl https://payouts.example.com/readyz` answers `{"status":"ready"}`.
+   Then run one payout as in the README and open `/v1/payouts/<id>`.
+
+## Updating
+
+```bash
+git pull && docker compose up -d --build
+```
+
+`migrate` runs first on every start, and the API and worker wait for it.
+A workflow that is mid-flight during an update stays pending if the update changes the
+workflow code (see "Traps" in [guide.md](guide.md)); slice 2 settles how deploys drain.
+
+## Stopping
+
+`docker compose down` keeps the database volume; `docker compose down -v` deletes it.

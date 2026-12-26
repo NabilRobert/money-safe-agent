@@ -1,7 +1,7 @@
 # 08. Phase 5 decisions
 
 Each decision lists the options considered, the one chosen, and why. Decisions D1–D20 were
-approved on 2026-12-25. D21–D26, and the changes to D10, D17 and D20, were approved on
+approved on 2026-12-25. D21–D26, and the changes to D5, D10, D17 and D20, were approved on
 2026-12-26 after a review of the whole plan.
 
 ## Target and scope
@@ -36,6 +36,14 @@ approved on 2026-12-25. D21–D26, and the changes to D10, D17 and D20, were app
 - Why LangGraph: the most-named agent framework in the target region's public posts and
   postings. Its graph states map cleanly onto the draft → check → flag steps.
 - Rejected: PydanticAI (not named by any target); a hand-written loop (framework rule).
+- Model client: the official `openai` Python SDK, with `base_url` set to Sumopod's
+  OpenAI-compatible endpoint. Nothing is installed until slice 4.
+  - Model ids follow agent-eval-harness `prices.yaml`: `openai-api/sumopod/gpt-5-nano` by
+    default, `gpt-5-mini` only where nano fails the eval (D21).
+  - LangGraph nodes call the SDK directly.
+  - Rejected: `langchain-openai`. LangGraph doesn't need LangChain's model classes, and the
+    wrapper adds a large dependency tree. The SDK's response `usage` also feeds the spend
+    table (D14) directly.
 
 **D6. Durable workflow: DBOS Transact (Python).**
 - Licence and activity: MIT; version 3.9.0 released 18 Dec 2026; about 3 stable releases a
@@ -172,6 +180,10 @@ public demo replay recorded runs. Kept on 2026-12-26, which D21 makes possible.
   `<payout id>-<attempt>`. A partial unique index allows one open attempt per payout.
 - Rejected: one key per payout, because a retry after FAILED would get the old failed
   payout back and silently do nothing.
+- Built in slice 1 (2026-12-26): the ledger's unique key is (payout, attempt, event), the
+  D7 key with the attempt added. Each attempt reserves, then settles or releases, so a retry
+  after FAILED can reserve again. A second partial unique index allows at most one
+  succeeded attempt per payout, so "paid twice" is refused by the database too.
 
 **D23. Bank-account changes: their own maker-checker flow, a call-back and a 24-hour hold.**
 - Options: let the agent change it (rejected: the agent never changes bank details); let
@@ -223,3 +235,7 @@ public demo replay recorded runs. Kept on 2026-12-26, which D21 makes possible.
 7. **Duplicate-payment rate:** the 0.8–2% figure in [01](01-problem.md) is a practitioner
    survey quoted second-hand; no peer-reviewed rate was found.
 8. **Blind realism test:** planned, but it needs a tester who works with Indonesian invoices.
+9. **Finding a v3 payout by `reference_id`:** v3 has no lookup by reference, so the submit
+   step uses `GET /transactions?reference_id=`. The docs don't say whether a v3 payout's
+   transaction carries the payout's `reference_id`, or that `product_id` is the payout id.
+   The fake bank assumes both; check in test mode in slice 6.

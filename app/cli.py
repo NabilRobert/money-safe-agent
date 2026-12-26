@@ -1,0 +1,63 @@
+"""The `money-safe` command: migrate the database, run the worker, enter a payout.
+
+money-safe migrate
+money-safe worker
+money-safe create-payout --supplier-name "CV Contoh Sinar" ... --drafted-by sari --approved-by budi
+"""
+
+from typing import Annotated
+
+import typer
+from alembic import command
+from alembic.config import Config
+from dbos import DBOS
+
+from app.db import get_sessionmaker
+from app.payouts.dbos_client import enqueue_payout
+from app.payouts.hand_entry import HandEnteredPayout, insert_approved_payout
+from app.settings import get_settings
+from app.worker import run_worker
+
+cli = typer.Typer(help="Rupiah supplier payouts that are never paid twice.", no_args_is_help=True)
+
+
+@cli.command()
+def migrate() -> None:
+    """Bring the app tables (Alembic) and DBOS's own tables up to date."""
+    command.upgrade(Config("alembic.ini"), "head")
+    DBOS.migrate(get_settings().dbos_database_url)
+    typer.echo("Database is up to date.")
+
+
+@cli.command()
+def worker() -> None:
+    """Run payout workflows until stopped."""
+    run_worker(get_settings())
+
+
+@cli.command("create-payout")
+def create_payout(  # noqa: PLR0913 - one argument per field of a hand-entered payout.
+    supplier_name: Annotated[str, typer.Option()],
+    bank_bic: Annotated[str, typer.Option(help="The bank's SWIFT/BIC code, e.g. CENAIDJA.")],
+    account_number: Annotated[str, typer.Option()],
+    account_holder_name: Annotated[str, typer.Option()],
+    amount: Annotated[int, typer.Option(min=1, help="Whole rupiah, e.g. 10900000.")],
+    description: Annotated[str, typer.Option(max=100)],
+    drafted_by: Annotated[str, typer.Option()],
+    approved_by: Annotated[str, typer.Option(help="Must differ from --drafted-by (D19).")],
+) -> None:
+    """Enter an approved payout by hand and queue it for payment. Synthetic data only."""
+    entry = HandEnteredPayout(
+        supplier_name=supplier_name,
+        bank_bic=bank_bic,
+        account_number=account_number,
+        account_holder_name=account_holder_name,
+        amount=amount,
+        description=description,
+        drafted_by=drafted_by,
+        approved_by=approved_by,
+    )
+    with get_sessionmaker().begin() as session:
+        payout_id = insert_approved_payout(session, entry)
+    enqueue_payout(payout_id)
+    typer.echo(f"Payout {payout_id} queued. Follow it at /v1/payouts/{payout_id}.")

@@ -1,0 +1,73 @@
+[project]
+name = "money-safe-agent"
+version = "0.1.0"
+description = "Rupiah supplier payouts where code the AI can't touch keeps the money correct"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic==1.20.1",
+    # Durable workflow (D6): each step's result is saved in Postgres, so a crash resumes.
+    "dbos==3.9.0",
+    "fastapi==0.168.5",
+    "httpx==0.29.0",
+    "psycopg[binary]==3.3.11",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "sqlalchemy==2.1.10",
+    "typer==0.29.5",
+    "uvicorn==0.58.0",
+]
+
+[project.scripts]
+money-safe = "app.cli:cli"
+
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app", "fakebank"]
+
+[dependency-groups]
+dev = [
+    # FastAPI's TestClient runs on httpx2; the app itself uses httpx.
+    "httpx2==2.18.2",
+    "hypothesis==6.179.0",
+    "pyright==1.1.414",
+    "pytest==9.2.0",
+    "pytest-timeout==2.4.0",
+    "ruff==0.17.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# C901 and PLR09xx: the lean-code limits (complexity 10, few returns, branches, arguments
+# and statements). TID251: the banned names below (no `Any`).
+select = ["E", "F", "W", "I", "B", "UP", "S", "ARG", "RUF", "C90", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "TID251"]
+# S101: pytest's asserts.
+ignore = ["S101"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.Any".msg = "Name the type instead: a TypedDict, a dataclass, a Pydantic model or `object`."
+
+[tool.ruff.lint.per-file-ignores]
+# Made-up keys and passwords for the throwaway test database and fake bank; never real values.
+"tests/**" = ["S105", "S106"]
+
+[tool.pyright]
+include = ["app", "fakebank", "tests", "migrations"]
+strict = ["app", "fakebank", "tests", "migrations"]
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 60

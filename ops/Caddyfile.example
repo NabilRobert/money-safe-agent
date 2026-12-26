@@ -1,0 +1,6 @@
+# Add to the server's Caddy configuration, matching how its other sites are written.
+# payouts.example.com stands for the real name; APP_PUBLISH in .env is the upstream.
+payouts.example.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:8020
+}
