@@ -172,6 +172,10 @@ public demo replay recorded runs. Kept on 2026-12-26, which D21 makes possible.
   `<payout id>-<attempt>`. A partial unique index allows one open attempt per payout.
 - Rejected: one key per payout, because a retry after FAILED would get the old failed
   payout back and silently do nothing.
+- Built in slice 1 (2026-12-26): the ledger's unique key is (payout, attempt, event), the
+  D7 key with the attempt added. Each attempt reserves, then settles or releases, so a retry
+  after FAILED can reserve again. A second partial unique index allows at most one
+  succeeded attempt per payout, so "paid twice" is refused by the database too.
 
 **D23. Bank-account changes: their own maker-checker flow, a call-back and a 24-hour hold.**
 - Options: let the agent change it (rejected: the agent never changes bank details); let
@@ -223,3 +227,7 @@ public demo replay recorded runs. Kept on 2026-12-26, which D21 makes possible.
 7. **Duplicate-payment rate:** the 0.8–2% figure in [01](01-problem.md) is a practitioner
    survey quoted second-hand; no peer-reviewed rate was found.
 8. **Blind realism test:** planned, but it needs a tester who works with Indonesian invoices.
+9. **Finding a v3 payout by `reference_id`:** v3 has no lookup by reference, so the submit
+   step uses `GET /transactions?reference_id=`. The docs don't say whether a v3 payout's
+   transaction carries the payout's `reference_id`, or that `product_id` is the payout id.
+   The fake bank assumes both; check in test mode in slice 6.
