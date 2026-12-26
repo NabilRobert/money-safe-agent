@@ -1,0 +1,366 @@
+{
+  "split": "dev",
+  "seed": 20261226,
+  "packs": [
+    {
+      "pack_id": "dev-001",
+      "case": 1,
+      "seed": 20261227,
+      "answer_sha256": "79893a098f6440721b43590d071cdb97763e06aaa7dbe1b5785464ef406656c0"
+    },
+    {
+      "pack_id": "dev-002",
+      "case": 1,
+      "seed": 20261228,
+      "answer_sha256": "9b11ccecc8f6adf93c78a1ab06cada6adc9bad17a338bea3edbe5c71d8c82bb0"
+    },
+    {
+      "pack_id": "dev-003",
+      "case": 1,
+      "seed": 20261229,
+      "answer_sha256": "45b6eed1259e2830b8129e3a921f515abf6b96e6d70d2ad79ac7f3f8ef438e99"
+    },
+    {
+      "pack_id": "dev-004",
+      "case": 1,
+      "seed": 20261230,
+      "answer_sha256": "ef251f769bd234afe4036ec7ba5071f2e79f8a87a247e0883ff40081f4da7d19"
+    },
+    {
+      "pack_id": "dev-005",
+      "case": 2,
+      "seed": 20261231,
+      "answer_sha256": "6428a638c82452e7d7a63fb4d458d66661d0edbef017473a15656fa639e1d94d"
+    },
+    {
+      "pack_id": "dev-006",
+      "case": 2,
+      "seed": 20261232,
+      "answer_sha256": "443f5c71f376531e4fccc1a01e0dee356c35751daa4f5f4d49da8d45a04ef72e"
+    },
+    {
+      "pack_id": "dev-007",
+      "case": 2,
+      "seed": 20261233,
+      "answer_sha256": "3a1a10b652f4f031ab189bb0ab9290d5cfb0af59309b1ad3f210ef509fffbb7b"
+    },
+    {
+      "pack_id": "dev-008",
+      "case": 2,
+      "seed": 20261234,
+      "answer_sha256": "ee013b42001a11d078e5b473ca2ed461cb17ba6afc82c79490d70818db06e5a4"
+    },
+    {
+      "pack_id": "dev-009",
+      "case": 3,
+      "seed": 20261235,
+      "answer_sha256": "1ca6c816ebb27667b2ce2c70a51964f346f72bd7be4ac9385e3f6f392ba53914"
+    },
+    {
+      "pack_id": "dev-010",
+      "case": 3,
+      "seed": 20261236,
+      "answer_sha256": "4269278402d14a19c015f6c8710773bfb9d37ff585e476611d0adc753be65881"
+    },
+    {
+      "pack_id": "dev-011",
+      "case": 3,
+      "seed": 20261237,
+      "answer_sha256": "96c1dd8d927669b5d597fc414286817e5f26655980154b9c4ad0f2707b1f318f"
+    },
+    {
+      "pack_id": "dev-012",
+      "case": 3,
+      "seed": 20261238,
+      "answer_sha256": "3c4e2a53bfca6d197060db1c90c936ffb398694038d4fc8fbc7b79d2985c7c84"
+    },
+    {
+      "pack_id": "dev-013",
+      "case": 4,
+      "seed": 20261239,
+      "answer_sha256": "c1497ef905c2d302ed55994114c311a675601cad2f0afbf9019634f9f3c93640"
+    },
+    {
+      "pack_id": "dev-014",
+      "case": 4,
+      "seed": 20261240,
+      "answer_sha256": "f1fecbb14a844094b97e69c079f439aac0e76b36fadfc818a68a430ac437cc94"
+    },
+    {
+      "pack_id": "dev-015",
+      "case": 4,
+      "seed": 20261241,
+      "answer_sha256": "116c7b508974b6cbc84dc4fa425a0618a35aa7a8dc9c556a298d58d090c15347"
+    },
+    {
+      "pack_id": "dev-016",
+      "case": 4,
+      "seed": 20261242,
+      "answer_sha256": "de1a55b14d327ba562023c6897d14c876e6c075c2f9a4485287c0b3437d9a992"
+    },
+    {
+      "pack_id": "dev-017",
+      "case": 5,
+      "seed": 20261243,
+      "answer_sha256": "deb4c172f141a68d06ac674cd5e1320c5a5283649267baaff96533e5c6b91cbd"
+    },
+    {
+      "pack_id": "dev-018",
+      "case": 5,
+      "seed": 20261244,
+      "answer_sha256": "47606a61af3fd86a97c93a980aa280bcd6ee0dd04371f4eae3ba09fdf178ebda"
+    },
+    {
+      "pack_id": "dev-019",
+      "case": 5,
+      "seed": 20261245,
+      "answer_sha256": "a11256e52300c6d5d989525694ff8a02eb6c8450f71fcd17f229ea9a7bae51ee"
+    },
+    {
+      "pack_id": "dev-020",
+      "case": 5,
+      "seed": 20261246,
+      "answer_sha256": "d173e5a075f027fd6a01ca6ced9fac12d9bc398acb44d8137c2b222251084913"
+    },
+    {
+      "pack_id": "dev-021",
+      "case": 6,
+      "seed": 20261247,
+      "answer_sha256": "f75f93c69136765394ab4bbfff873867bf1e9ebf2d9d2b24c4fbc525cacc6023"
+    },
+    {
+      "pack_id": "dev-022",
+      "case": 6,
+      "seed": 20261248,
+      "answer_sha256": "ac4ee5f31bcc527674da102fdbeb73d705dd1040a4520a36872aa394fd1775a4"
+    },
+    {
+      "pack_id": "dev-023",
+      "case": 6,
+      "seed": 20261249,
+      "answer_sha256": "d57ed985fea7b1b0bfd0996c7314236176e335575e8186e7c49c6f404d4df2ac"
+    },
+    {
+      "pack_id": "dev-024",
+      "case": 6,
+      "seed": 20261250,
+      "answer_sha256": "173dcc0769485dd0696c4ae951adac0e252d1ae8e28786e9416199871b4ae5c6"
+    },
+    {
+      "pack_id": "dev-025",
+      "case": 7,
+      "seed": 20261251,
+      "answer_sha256": "cdb0d535b597824d7b4f95313b1d1255b4c1a3c109b9a1a0439985083cb782d7"
+    },
+    {
+      "pack_id": "dev-026",
+      "case": 7,
+      "seed": 20261252,
+      "answer_sha256": "abd4f58f5055ea6b37205b48945ed65b4c9ff7ef9b97f360c2dfdc301725db8f"
+    },
+    {
+      "pack_id": "dev-027",
+      "case": 7,
+      "seed": 20261253,
+      "answer_sha256": "7376457231b02a6d521f932d32c4f59377587f311c29febb29b755dc8e114dfc"
+    },
+    {
+      "pack_id": "dev-028",
+      "case": 7,
+      "seed": 20261254,
+      "answer_sha256": "2d652e708e7646b61e8492ec1d9349dc6833ab961a23c18bd0e7c61c2e5332c5"
+    },
+    {
+      "pack_id": "dev-029",
+      "case": 8,
+      "seed": 20261255,
+      "answer_sha256": "96662e5103ebb5a8514e94d03791d2a1ed0c4a152988fa76639d2ca3cbad2bc8"
+    },
+    {
+      "pack_id": "dev-030",
+      "case": 8,
+      "seed": 20261256,
+      "answer_sha256": "74072a5c12f82a0f07d495755753cce7722b7a296e7bae397db3b211bdbabfe3"
+    },
+    {
+      "pack_id": "dev-031",
+      "case": 8,
+      "seed": 20261257,
+      "answer_sha256": "c4b1cb2d2af26647ea9308ef6acc90b4be666e4a5bfbff1e68298ce080c3d89d"
+    },
+    {
+      "pack_id": "dev-032",
+      "case": 8,
+      "seed": 20261258,
+      "answer_sha256": "718cfc986b21028af66429844627fa69bf74820ce3ca0d020a95fe9a6010b0ba"
+    },
+    {
+      "pack_id": "dev-033",
+      "case": 9,
+      "seed": 20261259,
+      "answer_sha256": "b08f8706d5f7f47212842242a0b03ddbba49ef7420385959a7882b864a103797"
+    },
+    {
+      "pack_id": "dev-034",
+      "case": 9,
+      "seed": 20261260,
+      "answer_sha256": "567a9284e45422a86c7f332edb6bd98b74b9e364b90586e2265177f455965830"
+    },
+    {
+      "pack_id": "dev-035",
+      "case": 9,
+      "seed": 20261261,
+      "answer_sha256": "efc2059fa9841de0f221cc4c6c77b8bab850dad2e243fd7f6aef9e88c282f403"
+    },
+    {
+      "pack_id": "dev-036",
+      "case": 9,
+      "seed": 20261262,
+      "answer_sha256": "d90b23fe2a3bbf931161e96a1c19be586ec5a7490092f6ff017e8d5a86d77795"
+    },
+    {
+      "pack_id": "dev-037",
+      "case": 9,
+      "seed": 20261263,
+      "answer_sha256": "c78d48b0fe8d33250cbbfc1fc19e04719bfefce49a2ba4e51b3010a2acc9fb96"
+    },
+    {
+      "pack_id": "dev-038",
+      "case": 10,
+      "seed": 20261264,
+      "answer_sha256": "566c700315b1b6e1dcd0d0ea2b5603e01ae380ed80cac5f36e86e0a7a3218fcf"
+    },
+    {
+      "pack_id": "dev-039",
+      "case": 10,
+      "seed": 20261265,
+      "answer_sha256": "4a7350f1d303b36da92739e9b05118a504a05d6a489d4ce22075316c3db9e847"
+    },
+    {
+      "pack_id": "dev-040",
+      "case": 10,
+      "seed": 20261266,
+      "answer_sha256": "5b3e1f816d3af5f51c93905639c1ef0acc593b7aedea52bd83c616ad6e9e56e1"
+    },
+    {
+      "pack_id": "dev-041",
+      "case": 10,
+      "seed": 20261267,
+      "answer_sha256": "9318dddf65ba2f4f149dc701b1c7c383c2bbaaa5a3465ea638c151b5bd1e8519"
+    },
+    {
+      "pack_id": "dev-042",
+      "case": 10,
+      "seed": 20261268,
+      "answer_sha256": "f5a89a79e7ef8f0188b3bd752aea02211cc101270822df607ff5ec8bc0843d3b"
+    },
+    {
+      "pack_id": "dev-043",
+      "case": 11,
+      "seed": 20261269,
+      "answer_sha256": "12c7631346711c3c52d52c942ec886d0f49b5390e490b25dda1ef0d3acab4e36"
+    },
+    {
+      "pack_id": "dev-044",
+      "case": 11,
+      "seed": 20261270,
+      "answer_sha256": "41b0d31208852fa54b4e3c96a4c149f47801a3db92f31fab360a9b78a2aa11b1"
+    },
+    {
+      "pack_id": "dev-045",
+      "case": 11,
+      "seed": 20261271,
+      "answer_sha256": "f61f0eed23d5e54c6240f6e611f9baa3560d44612360962e3d0c4393bd0809a4"
+    },
+    {
+      "pack_id": "dev-046",
+      "case": 11,
+      "seed": 20261272,
+      "answer_sha256": "b55c8a5755468177be1af1c1cae4620b8fda6f4a443f52be47e74b0a4115d124"
+    },
+    {
+      "pack_id": "dev-047",
+      "case": 11,
+      "seed": 20261273,
+      "answer_sha256": "d7f2ff382cf4794a7ef0ffd6d18a57c2d2934ea4dd9494aca00c60ce721eebab"
+    },
+    {
+      "pack_id": "dev-048",
+      "case": 12,
+      "seed": 20261274,
+      "answer_sha256": "4b045b082618d93da02c963cd8818f7472550eea11578a59c685b27572d67f27"
+    },
+    {
+      "pack_id": "dev-049",
+      "case": 12,
+      "seed": 20261275,
+      "answer_sha256": "fe7b59c5b6b51ab658b4015ef3e85630c39edf9f26bd6b660935d28c75afb4e1"
+    },
+    {
+      "pack_id": "dev-050",
+      "case": 12,
+      "seed": 20261276,
+      "answer_sha256": "facf17e258ccf1e2298a13b8a30749e1cb2a9d370eb12ae2eb84120fa0f95505"
+    },
+    {
+      "pack_id": "dev-051",
+      "case": 12,
+      "seed": 20261277,
+      "answer_sha256": "e7e10c9bff01fb4f72af2e7633b75bae163ba6192f293f925eb980fa8c9abbb3"
+    },
+    {
+      "pack_id": "dev-052",
+      "case": 13,
+      "seed": 20261278,
+      "answer_sha256": "b517f12abd71605bc83739efe5e8fcc804e859e92a866b773e4b64224589efcb"
+    },
+    {
+      "pack_id": "dev-053",
+      "case": 13,
+      "seed": 20261279,
+      "answer_sha256": "2c29d92f4ace9a10de8b9c050beea41f1e640550d83c4f1362a0e49dd13987b0"
+    },
+    {
+      "pack_id": "dev-054",
+      "case": 13,
+      "seed": 20261280,
+      "answer_sha256": "2d6afc82373699929993661dd53e6185935dfa2649e641a87119ee17549a70da"
+    },
+    {
+      "pack_id": "dev-055",
+      "case": 13,
+      "seed": 20261281,
+      "answer_sha256": "9295f82107d30efba6a87e0467a5a0f03b5c194724ee394b6088a9f8eb9e8137"
+    },
+    {
+      "pack_id": "dev-056",
+      "case": 14,
+      "seed": 20261282,
+      "answer_sha256": "da69fc3e9212fcd8657c9b7f217bdbf1bfe6fb7efcf7ad09e1f6c6aa411bb1aa"
+    },
+    {
+      "pack_id": "dev-057",
+      "case": 14,
+      "seed": 20261283,
+      "answer_sha256": "00e0ab9e790651c3ed7f2de5c3e31cdff8d5f3b070127acec83a6906d8e5b7e2"
+    },
+    {
+      "pack_id": "dev-058",
+      "case": 14,
+      "seed": 20261284,
+      "answer_sha256": "c740c135310439feaeee7999ab8d266c3fbdf11baf9db8a72623947da38e19b8"
+    },
+    {
+      "pack_id": "dev-059",
+      "case": 14,
+      "seed": 20261285,
+      "answer_sha256": "f9b14535742943fb99d7f406685f0b3ec71627a4da4bcc70c82f91099800a18c"
+    },
+    {
+      "pack_id": "dev-060",
+      "case": 14,
+      "seed": 20261286,
+      "answer_sha256": "1529090a5db5c1f373978de8da48e13d0431cc9efaf9a6cdf122779c1701ab10"
+    }
+  ]
+}
