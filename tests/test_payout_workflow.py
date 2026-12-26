@@ -1,5 +1,6 @@
 """The payout workflow end to end: DBOS in this process, paying the fake bank over HTTP."""
 
+import time
 import uuid
 from uuid import UUID
 
@@ -11,14 +12,23 @@ from sqlalchemy.orm import Session
 
 from app.api.main import api
 from app.payouts.attempts import open_attempt
+from app.payouts.dbos_client import workflow_id_for
 from app.payouts.tables import Payout
-from app.payouts.workflow import build_payout_request, pay_payout, submit_attempt_step
+from app.payouts.workflow import (
+    PROVIDER_EVENT_TOPIC,
+    build_payout_request,
+    pay_payout,
+    submit_attempt_step,
+)
 from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import Payout as ProviderPayout
 from app.settings import get_settings
 from tests.support import EXAMPLE_AMOUNT, account_balances, add_approved_payout, posted_events
 
 pytestmark = pytest.mark.usefixtures("dbos_launched")
+
+SLOW_POLL_SECONDS = 60
+WAKE_DEADLINE_SECONDS = 10
 
 PAID_BALANCES = {
     "utang_usaha": EXAMPLE_AMOUNT,
@@ -44,9 +54,9 @@ def test_approved_payout_is_paid_end_to_end(session: Session) -> None:
     assert start_payout_workflow(payout_id).get_result() == "succeeded"
     assert posted_events(session, payout_id) == ["reserved", "settled"]
     assert account_balances(session, payout_id) == PAID_BALANCES
-    view = TestClient(api).get(f"/payouts/{payout_id}").json()
+    view = TestClient(api).get(f"/v1/payouts/{payout_id}").json()
     assert view["status"] == "succeeded"
-    assert [line["event"] for line in view["ledger"]] == ["reserved"] * 2 + ["settled"] * 2
+    assert [entry["event"] for entry in view["ledger_entries"]] == ["reserved", "settled"]
 
 
 def test_same_payout_retried_three_times_posts_once(session: Session, fakebank_url: str) -> None:
@@ -75,3 +85,38 @@ def test_submit_finds_an_attempt_the_provider_already_has(
 
     monkeypatch.setattr(XenditClient, "create_payout", refuse_second_send)
     assert submit_attempt_step(attempt) == first_send.payout_id
+
+
+def wait_for_status(session: Session, payout_id: UUID, wanted: str, seconds: float) -> str:
+    """Poll the payout's status until it is `wanted` or time runs out; returns the last seen."""
+    deadline = time.monotonic() + seconds
+    status = ""
+    while time.monotonic() < deadline:
+        session.expire_all()
+        status = session.get_one(Payout, payout_id).status
+        if status == wanted:
+            break
+        time.sleep(0.1)
+    return status
+
+
+def test_webhook_wakes_the_waiting_workflow(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With polling slowed to a minute, only the fake bank's webhook can finish it quickly."""
+    monkeypatch.setenv("PAYOUT_POLL_INTERVAL_SECONDS", str(SLOW_POLL_SECONDS))
+    get_settings.cache_clear()
+    payout_id = add_approved_payout(session)
+    with SetWorkflowID(workflow_id_for(payout_id)):
+        handle = DBOS.start_workflow(pay_payout, str(payout_id))
+    try:
+        status = wait_for_status(session, payout_id, "succeeded", WAKE_DEADLINE_SECONDS)
+        assert status == "succeeded"
+    finally:
+        # If the webhook didn't wake it, the workflow is still waiting out its minute, and
+        # DBOS.cancel_workflow doesn't interrupt a recv in progress: wake it by hand so it
+        # ends now, before the test database is dropped.
+        DBOS.send(workflow_id_for(payout_id), "test-cleanup", PROVIDER_EVENT_TOPIC)
+        handle.get_result()
+        monkeypatch.undo()
+        get_settings.cache_clear()

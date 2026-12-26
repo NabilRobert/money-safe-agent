@@ -10,27 +10,34 @@ import socket
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 
 import pytest
 import uvicorn
 from alembic import command
 from alembic.config import Config
 from dbos import DBOS
+from fastapi import FastAPI
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.orm import Session
 
+from app.api.main import api
 from app.db import get_engine, get_sessionmaker
+from app.payouts.dbos_client import get_dbos_client
 from app.settings import get_settings
 from app.worker import launch_dbos
-from fakebank.app import create_app
+from fakebank.app import FakeBankSettings, create_app
 
 # Short waits keep the workflow tests fast; the real defaults are in app/settings.py.
 TEST_SETTLE_AFTER_SECONDS = 0.3
 TEST_POLL_INTERVAL_SECONDS = "0.1"
 SERVER_START_TIMEOUT_SECONDS = 10.0
 
+TEST_CALLBACK_TOKEN = "test-callback-token-not-a-secret"
+
 os.environ.setdefault("PROVIDER_SECRET_KEY", "xnd_development_test_only")
+os.environ.setdefault("PROVIDER_CALLBACK_TOKEN", TEST_CALLBACK_TOKEN)
 
 
 def admin_url_or_skip() -> str:
@@ -46,6 +53,7 @@ def reset_cached_settings() -> None:
     get_settings.cache_clear()
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
+    get_dbos_client.cache_clear()
 
 
 @pytest.fixture(scope="session")
@@ -81,24 +89,40 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-@pytest.fixture(scope="session")
-def fakebank_url() -> Iterator[str]:
-    """The fake bank, served by uvicorn on a background thread."""
+@contextmanager
+def serve_in_thread(app: FastAPI) -> Generator[str]:
+    """Serve an ASGI app with uvicorn on a background thread; yields its base URL."""
     port = free_port()
-    config = uvicorn.Config(
-        create_app(TEST_SETTLE_AFTER_SECONDS), host="127.0.0.1", port=port, log_level="warning"
-    )
-    server = uvicorn.Server(config)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + SERVER_START_TIMEOUT_SECONDS
     while not server.started:
         if time.monotonic() > deadline:
-            pytest.fail("The fake bank did not start within 10 seconds.")
+            pytest.fail(f"The test server on port {port} did not start within 10 seconds.")
         time.sleep(0.05)
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join()
+
+
+@pytest.fixture(scope="session")
+def api_url(database_url: str) -> Iterator[str]:  # noqa: ARG001 - the API needs the database.
+    """The real API over HTTP, so the fake bank can deliver webhooks to it."""
+    with serve_in_thread(api) as url:
+        yield url
+
+
+@pytest.fixture(scope="session")
+def fakebank_url(api_url: str) -> Iterator[str]:
+    """The fake bank, sending its webhooks to the API above."""
+    settings = FakeBankSettings(
+        settle_after_seconds=TEST_SETTLE_AFTER_SECONDS,
+        callback_url=f"{api_url}/webhooks/xendit/payouts",
+        callback_token=TEST_CALLBACK_TOKEN,
+    )
+    with serve_in_thread(create_app(settings)) as url:
+        yield url
 
 
 @pytest.fixture(scope="session")

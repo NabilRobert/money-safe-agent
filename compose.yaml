@@ -1,7 +1,7 @@
 # The whole stack: Postgres, the migration job, the API, the worker and the fake bank.
-#   cp .env.example .env   # then set POSTGRES_PASSWORD
+#   cp .env.example .env   # then set POSTGRES_PASSWORD and PROVIDER_CALLBACK_TOKEN
 #   docker compose up -d --build
-# Only the API is published, on APP_PUBLISH (loopback by default). On the shared server
+# Only the API (with the provider webhook) is published, on APP_PUBLISH (loopback by default). On the shared server
 # the existing reverse proxy forwards HTTPS to it (docs/deploy.md).
 name: money-safe-agent
 
@@ -12,6 +12,8 @@ x-app: &app
     DATABASE_URL: postgresql+psycopg://money_safe:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/money_safe
     PROVIDER_BASE_URL: http://fakebank:8100
     PROVIDER_SECRET_KEY: ${PROVIDER_SECRET_KEY:-xnd_development_fakebank}
+    PROVIDER_CALLBACK_TOKEN: ${PROVIDER_CALLBACK_TOKEN:?set PROVIDER_CALLBACK_TOKEN in .env}
+    PAYOUT_POLL_INTERVAL_SECONDS: ${PAYOUT_POLL_INTERVAL_SECONDS:-10}
   restart: unless-stopped
 
 services:
@@ -49,7 +51,7 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
       interval: 10s
       timeout: 3s
       retries: 3
@@ -70,6 +72,8 @@ services:
     command: ["uvicorn", "fakebank.app:app", "--host", "0.0.0.0", "--port", "8100"]
     environment:
       FAKEBANK_SETTLE_AFTER_SECONDS: ${FAKEBANK_SETTLE_AFTER_SECONDS:-2}
+      FAKEBANK_CALLBACK_URL: http://app:8000/webhooks/xendit/payouts
+      FAKEBANK_CALLBACK_TOKEN: ${PROVIDER_CALLBACK_TOKEN:?set PROVIDER_CALLBACK_TOKEN in .env}
     mem_limit: 128m
 
 volumes:

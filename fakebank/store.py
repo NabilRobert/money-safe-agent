@@ -7,6 +7,7 @@ nothing runs in the background.
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -25,8 +26,12 @@ def utc_timestamp() -> str:
 
 
 class PayoutStore:
-    def __init__(self, settle_after_seconds: float) -> None:
+    def __init__(
+        self, settle_after_seconds: float, on_accept: Callable[[Payout], None] | None = None
+    ) -> None:
         self._settle_after_seconds = settle_after_seconds
+        # Called once for each newly accepted payout (to schedule its webhook); None: no hook.
+        self._on_accept = on_accept
         self._lock = threading.Lock()
         self._by_id: dict[str, StoredPayout] = {}
         self._by_key: dict[str, StoredPayout] = {}
@@ -42,7 +47,9 @@ class PayoutStore:
             stored = StoredPayout(self._accept(request), request, time.monotonic())
             self._by_key[key] = stored
             self._by_id[stored.accepted.payout_id] = stored
-            return stored.accepted
+        if self._on_accept is not None:
+            self._on_accept(stored.accepted)
+        return stored.accepted
 
     def get(self, payout_id: str) -> Payout | None:
         """The payout as it stands now; None if this bank never accepted it."""

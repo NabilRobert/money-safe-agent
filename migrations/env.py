@@ -10,10 +10,11 @@ from sqlalchemy import create_engine
 from app.db import Base
 from app.ledger import tables as ledger_tables
 from app.payouts import tables as payout_tables
+from app.providers import tables as provider_tables
 from app.settings import get_settings
 
 # Importing these modules is what puts their tables on Base.metadata.
-TABLE_MODULES = (ledger_tables, payout_tables)
+TABLE_MODULES = (ledger_tables, payout_tables, provider_tables)
 
 
 def run_migrations() -> None:

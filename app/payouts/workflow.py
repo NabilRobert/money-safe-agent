@@ -37,6 +37,8 @@ from app.settings import get_settings
 
 PAYOUT_QUEUE = "payouts"
 WORKFLOW_NAME = "pay_payout"
+# The webhook sends a message on this topic to wake a waiting workflow early.
+PROVIDER_EVENT_TOPIC = "provider-event"
 # Provider calls are retried a few times for network blips. Safe because of the
 # reference lookup and the idempotency key.
 PROVIDER_CALL_ATTEMPTS = 3
@@ -108,13 +110,19 @@ def read_provider_status_step(provider_payout_id: str) -> ProviderStatus:
 
 
 def wait_for_outcome(provider_payout_id: str) -> FinalOutcome:
-    """Poll until the provider reports a final result, sleeping durably between polls."""
+    """Read the provider's status until it is final.
+
+    Between reads the workflow waits for a webhook's wake-up message, or for the poll
+    interval, whichever comes first. The webhook only says "look now": the status is
+    always read from the provider itself, so a forged or stale webhook can't settle a
+    payout. Both the message and the wait survive a restart.
+    """
     settings = get_settings()
     for _ in range(settings.payout_max_polls):
         status = read_provider_status_step(provider_payout_id)
         if status == "SUCCEEDED" or status == "FAILED":
             return status
-        DBOS.sleep(settings.payout_poll_interval_seconds)
+        DBOS.recv(PROVIDER_EVENT_TOPIC, timeout_seconds=settings.payout_poll_interval_seconds)
     raise PayoutStillPendingError(provider_payout_id, settings.payout_max_polls)
 
 

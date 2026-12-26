@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # The payout provider: the fake bank, or Xendit in test mode (slice 6).
     provider_base_url: str = "http://fakebank:8100"
     provider_secret_key: str = Field(min_length=1)
+    # The webhook's x-callback-token, from the provider's dashboard. Empty refuses every
+    # webhook, so a missing setting never leaves the endpoint open.
+    provider_callback_token: str = ""
     payout_poll_interval_seconds: float = Field(default=DEFAULT_POLL_INTERVAL_SECONDS, gt=0)
     payout_max_polls: int = Field(default=DEFAULT_MAX_POLLS, gt=0)
 

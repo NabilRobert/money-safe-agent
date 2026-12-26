@@ -13,7 +13,8 @@ from alembic.config import Config
 from dbos import DBOS
 
 from app.db import get_sessionmaker
-from app.payouts.hand_entry import HandEnteredPayout, enqueue_payout, insert_approved_payout
+from app.payouts.dbos_client import enqueue_payout
+from app.payouts.hand_entry import HandEnteredPayout, insert_approved_payout
 from app.settings import get_settings
 from app.worker import run_worker
 
@@ -58,5 +59,5 @@ def create_payout(  # noqa: PLR0913 - one argument per field of a hand-entered p
     )
     with get_sessionmaker().begin() as session:
         payout_id = insert_approved_payout(session, entry)
-    enqueue_payout(get_settings(), payout_id)
-    typer.echo(f"Payout {payout_id} queued. Follow it at /payouts/{payout_id}.")
+    enqueue_payout(payout_id)
+    typer.echo(f"Payout {payout_id} queued. Follow it at /v1/payouts/{payout_id}.")

@@ -1,9 +1,10 @@
 """Xendit v3 payout shapes, as far as this project uses them.
 
-Both sides import these: the client (`app/providers/xendit.py`) and the fake bank
-(`fakebank/`), so they can't drift apart. Read from Xendit's API reference on 2026-12-26:
-`POST /v3/payouts` and `GET /v3/payouts/{id}` with `api-version: 2025-09-01`, and
-`GET /transactions`. Fields this project doesn't use are left out; Pydantic ignores
+Both sides import these: the client (`app/providers/xendit.py`), the webhook intake
+(`app/providers/webhooks.py`) and the fake bank (`fakebank/`), so they can't drift apart.
+Read from Xendit's API reference on 2026-12-26: `POST /v3/payouts` and
+`GET /v3/payouts/{id}` with `api-version: 2025-09-01`, `GET /transactions`, and the v3
+payout webhook. Fields this project doesn't use are left out; Pydantic ignores
 extra fields, so real responses still parse.
 
 Unconfirmed until slice 6 runs against test mode: the `routing_type_1` for a domestic
@@ -112,3 +113,21 @@ class Transaction(BaseModel):
 class TransactionList(BaseModel):
     has_more: bool
     data: list[Transaction]
+
+
+WebhookEventName = Literal[
+    "v3_payout.succeeded",
+    "v3_payout.failed",
+    "v3_payout.reversed",
+    "v3_payout.rejected",
+    "v3_payout.pending_compliance",
+]
+
+
+class PayoutWebhookEvent(BaseModel):
+    """What Xendit POSTs to our webhook, with an `x-callback-token` header."""
+
+    event: WebhookEventName
+    business_id: str
+    created: str  # ISO 8601, UTC.
+    data: Payout

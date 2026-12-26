@@ -4,7 +4,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from fakebank.app import create_app
+from fakebank.app import FakeBankSettings, create_app
 
 REFERENCE_ID = "11111111-2222-3333-4444-555555555555-1"
 PAYOUT_BODY = {
@@ -23,7 +23,7 @@ PAYOUT_BODY = {
 
 
 def test_payout_is_accepted_then_reports_succeeded() -> None:
-    bank = TestClient(create_app(settle_after_seconds=0.2))
+    bank = TestClient(create_app(FakeBankSettings(settle_after_seconds=0.2)))
     accepted = bank.post("/v3/payouts", json=PAYOUT_BODY, headers={"idempotency-key": "k1"})
     assert accepted.json()["status"] == "ACCEPTED"
     time.sleep(0.3)
@@ -32,14 +32,14 @@ def test_payout_is_accepted_then_reports_succeeded() -> None:
 
 
 def test_same_key_and_body_returns_the_first_payout() -> None:
-    bank = TestClient(create_app(settle_after_seconds=0))
+    bank = TestClient(create_app(FakeBankSettings(settle_after_seconds=0)))
     first = bank.post("/v3/payouts", json=PAYOUT_BODY, headers={"idempotency-key": "k1"})
     again = bank.post("/v3/payouts", json=PAYOUT_BODY, headers={"idempotency-key": "k1"})
     assert again.json()["payout_id"] == first.json()["payout_id"]
 
 
 def test_same_key_with_different_body_is_refused() -> None:
-    bank = TestClient(create_app(settle_after_seconds=0))
+    bank = TestClient(create_app(FakeBankSettings(settle_after_seconds=0)))
     bank.post("/v3/payouts", json=PAYOUT_BODY, headers={"idempotency-key": "k1"})
     changed = {**PAYOUT_BODY, "description": "CONTOH INV-002"}
     response = bank.post("/v3/payouts", json=changed, headers={"idempotency-key": "k1"})
@@ -48,7 +48,7 @@ def test_same_key_with_different_body_is_refused() -> None:
 
 
 def test_payout_is_found_by_reference_id() -> None:
-    bank = TestClient(create_app(settle_after_seconds=0))
+    bank = TestClient(create_app(FakeBankSettings(settle_after_seconds=0)))
     created = bank.post("/v3/payouts", json=PAYOUT_BODY).json()
     found = bank.get("/transactions", params={"reference_id": REFERENCE_ID})
     assert [t["product_id"] for t in found.json()["data"]] == [created["payout_id"]]

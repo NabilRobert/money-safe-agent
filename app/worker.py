@@ -8,7 +8,7 @@ import threading
 
 from dbos import DBOS, DBOSConfig
 
-from app.payouts.hand_entry import APP_NAME
+from app.payouts.dbos_client import APP_NAME
 from app.payouts.workflow import PAYOUT_QUEUE
 from app.settings import Settings
 

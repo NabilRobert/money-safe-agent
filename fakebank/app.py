@@ -1,7 +1,8 @@
 """The fake bank: a stand-in payout provider that speaks Xendit's v3 API (D9).
 
 Slice 1 builds the happy path only: every payout is ACCEPTED, then reports SUCCEEDED
-once `FAKEBANK_SETTLE_AFTER_SECONDS` have passed. Idempotency behaves as Xendit
+once `FAKEBANK_SETTLE_AFTER_SECONDS` have passed. If `FAKEBANK_CALLBACK_URL` is set, it
+also POSTs a `v3_payout.succeeded` webhook there at that moment. Idempotency behaves as Xendit
 documents it: the same key with the same body returns the first payout, and the same
 key with a different body is refused with 409 DUPLICATE_ERROR. The failure modes
 (timeouts, 500s, late or duplicate webhooks, reversals) are slice 2.
@@ -24,6 +25,7 @@ from app.providers.xendit_schemas import (
     TransactionList,
 )
 from fakebank.store import PayoutStore
+from fakebank.webhooks import WebhookSender
 
 DUPLICATE_KEY_MESSAGE = (
     "A payout with this idempotency key already exists. If you meant to execute a "
@@ -36,6 +38,9 @@ class FakeBankSettings(BaseSettings):
 
     # BI-FAST takes about 15 minutes in real life (02, §4); a demo shouldn't wait that long.
     settle_after_seconds: float = 2.0
+    # Where to send webhooks, with which x-callback-token. Empty URL: no webhooks.
+    callback_url: str = ""
+    callback_token: str = ""
 
 
 def error_response(status_code: int, error_code: str, message: str) -> JSONResponse:
@@ -43,9 +48,15 @@ def error_response(status_code: int, error_code: str, message: str) -> JSONRespo
     return JSONResponse(status_code=status_code, content=body.model_dump())
 
 
-def create_app(settle_after_seconds: float) -> FastAPI:
+def create_app(settings: FakeBankSettings) -> FastAPI:
     fakebank = FastAPI(title="fake bank (Xendit v3 shapes)")
-    store = PayoutStore(settle_after_seconds)
+    on_accept = None
+    if settings.callback_url:
+        sender = WebhookSender(
+            settings.callback_url, settings.callback_token, settings.settle_after_seconds
+        )
+        on_accept = sender.schedule_success
+    store = PayoutStore(settings.settle_after_seconds, on_accept)
 
     @fakebank.post("/v3/payouts", response_model=Payout)
     def create_payout(
@@ -71,4 +82,4 @@ def create_app(settle_after_seconds: float) -> FastAPI:
     return fakebank
 
 
-app = create_app(FakeBankSettings().settle_after_seconds)
+app = create_app(FakeBankSettings())
