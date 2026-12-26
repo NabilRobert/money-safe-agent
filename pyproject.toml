@@ -21,24 +21,39 @@ dependencies = [
 
 [project.scripts]
 money-safe = "app.cli:cli"
+money-safe-docgen = "docgen.cli:cli"
 
 [build-system]
 requires = ["hatchling==1.27.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["app", "fakebank"]
+packages = ["app", "fakebank", "docgen"]
 
 [dependency-groups]
 dev = [
     # FastAPI's TestClient runs on httpx2; the app itself uses httpx.
     "httpx2==2.18.2",
     "hypothesis==6.179.0",
+    "pdfplumber==0.11.11",
     "pyright==1.1.414",
     "pytest==9.2.0",
     "pytest-timeout==2.4.0",
     "ruff==0.17.8",
 ]
+# The document generator (slice 3, D15): a local and CI tool, never in the server image.
+docgen = [
+    "augraphy==8.2.6",
+    "faker==40.83.0",
+    "jinja2==3.1.6",
+    "num2words==0.5.14",
+    "pypdfium2==5.16.0",
+    "weasyprint==70.0",
+]
+
+[tool.uv]
+# CI and local runs get the generator too; the Dockerfile opts out with --no-default-groups.
+default-groups = ["dev", "docgen"]
 
 [tool.ruff]
 line-length = 100
@@ -60,10 +75,13 @@ max-complexity = 10
 [tool.ruff.lint.per-file-ignores]
 # Made-up keys and passwords for the throwaway test database and fake bank; never real values.
 "tests/**" = ["S105", "S106"]
+# S311: the generator's randomness is seeded on purpose, so a seed rebuilds the same packs.
+"docgen/**" = ["S311"]
+"tests/test_docgen_*.py" = ["S105", "S106", "S311"]
 
 [tool.pyright]
-include = ["app", "fakebank", "tests", "migrations"]
-strict = ["app", "fakebank", "tests", "migrations"]
+include = ["app", "fakebank", "docgen", "tests", "migrations"]
+strict = ["app", "fakebank", "docgen", "tests", "migrations"]
 pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
