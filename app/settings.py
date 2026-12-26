@@ -12,10 +12,17 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Xendit prefixes live secret keys like this; test keys say "development" (D3).
 LIVE_KEY_PREFIX = "xnd_production_"
 
-# Poll every 10 seconds for up to 3 hours: RTGS can take about 2 hours (02, §4), so this
-# covers the slowest rail with room to spare. Slice 2 replaces most polling with webhooks.
+# The first poll waits 10 seconds; each wait doubles up to 15 minutes. Webhooks usually
+# end the wait long before that.
 DEFAULT_POLL_INTERVAL_SECONDS = 10.0
-DEFAULT_MAX_POLLS = 1080
+DEFAULT_MAX_POLL_INTERVAL_SECONDS = 900.0
+# An RTGS payout sent after the 14:00 WIB cut-off before a long weekend and a holiday
+# waits about four days (02, §4). Past that, a person checks it (manual_review).
+DEFAULT_MAX_WAIT_SECONDS = 4 * 24 * 3600.0
+# Xendit's advice for TEMPORARY_TRANSFER_ERROR is to retry in 1-3 hours (02, §5).
+DEFAULT_RETRY_DELAY_SECONDS = 3600.0
+DEFAULT_MAX_ATTEMPTS = 3
+DEFAULT_PROVIDER_TIMEOUT_SECONDS = 30.0
 
 
 class Settings(BaseSettings):
@@ -32,8 +39,17 @@ class Settings(BaseSettings):
     # The webhook's x-callback-token, from the provider's dashboard. Empty refuses every
     # webhook, so a missing setting never leaves the endpoint open.
     provider_callback_token: str = ""
+    provider_timeout_seconds: float = Field(default=DEFAULT_PROVIDER_TIMEOUT_SECONDS, gt=0)
     payout_poll_interval_seconds: float = Field(default=DEFAULT_POLL_INTERVAL_SECONDS, gt=0)
-    payout_max_polls: int = Field(default=DEFAULT_MAX_POLLS, gt=0)
+    payout_max_poll_interval_seconds: float = Field(default=DEFAULT_MAX_POLL_INTERVAL_SECONDS, gt=0)
+    payout_max_wait_seconds: float = Field(default=DEFAULT_MAX_WAIT_SECONDS, gt=0)
+    payout_retry_delay_seconds: float = Field(default=DEFAULT_RETRY_DELAY_SECONDS, ge=0)
+    payout_max_attempts: int = Field(default=DEFAULT_MAX_ATTEMPTS, ge=1)
+    # DBOS resumes an unfinished workflow only under the version that started it. Pinned
+    # here instead of DBOS's default (a hash of the code), so a deploy that doesn't change
+    # the workflows' steps still resumes them. Bump it only when the steps change, after
+    # draining (docs/deploy.md).
+    workflow_version: str = Field(default="1", min_length=1)
 
     @field_validator("provider_secret_key")
     @classmethod

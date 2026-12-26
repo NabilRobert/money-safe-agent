@@ -4,8 +4,9 @@ This guide follows one real payout from the command line to the ledger. It is ke
 step with the code: a change that makes it wrong updates it in the same PR. Every
 endpoint, its caller and auth, and the slice that brings it, is in [api.md](api.md).
 
-Slice 1 has no AI. A person enters an approved payout by hand; later slices add the
-agent that drafts it and the screen where a second person approves it.
+There is no AI yet. A person enters an approved payout by hand; later slices add the
+agent that drafts it and the screen where a second person approves it. Slice 2 made the
+fake bank fail the way the real provider does, and the payout state machine that copes.
 
 ## The flow of one payout
 
@@ -26,14 +27,17 @@ sequenceDiagram
     W->>Bank: POST /v3/payouts, idempotency-key <id>-1
     Bank-->>W: ACCEPTED, po-...
     W->>DB: note po-..., status submitted
-    loop 3. until SUCCEEDED or FAILED
+    loop 3. while submitted or in_flight
         W->>Bank: GET /v3/payouts/po-...
+        W->>DB: apply the status through the state machine
         W->>W: DBOS.recv: wait for a wake-up, or the poll interval
     end
     Bank->>API: webhook v3_payout.succeeded
     API->>DB: store raw event once, reply 200
-    API->>W: wake payout-<id> (DBOS message)
+    API->>DB: queue workflow provider-event-<event id>
+    W->>Bank: GET /v3/payouts/po-... (provider-event workflow)
     W->>DB: 4. post "settled", close attempt, status succeeded
+    W->>W: wake payout-<id> (DBOS message)
 ```
 
 1. **Enter the payout.** `app/cli.py: create_payout` builds a `HandEnteredPayout` and
@@ -57,22 +61,40 @@ sequenceDiagram
       Only if not does it send `POST /v3/payouts` with the same value as the
       `idempotency-key`. Then `attempts.py: record_acceptance` stores the provider's id
       and marks the payout `submitted`.
-   3. **Wait.** `wait_for_outcome` reads the payout's status with
-      `read_provider_status_step` until it is SUCCEEDED or FAILED. Between reads it waits
-      in `DBOS.recv` for a wake-up message, or the poll interval, whichever comes first.
-      The webhook (step 4 below) sends the wake-up. Either way the status is read from the
-      provider, never taken from the webhook. Slice 2 sends unknown statuses to
-      `manual_review`.
-   4. **Settle or release.** `finish_attempt_step` calls `attempts.py: finish_attempt`. It
-      posts `settled` (Dr Kliring Payout / Cr Saldo Provider) on success, or `released`
-      (Dr Kliring Payout / Cr Utang Usaha) on failure, closes the attempt and sets the
-      payout's status.
-4. **The webhook.** When the payout settles, the fake bank POSTs a `v3_payout.succeeded`
-   event to `/webhooks/xendit/payouts` (`app/api/routes/webhooks.py:
+   3. **Wait and apply.** `wait_for_outcome` runs `check_attempt_step` while the payout
+      is `submitted` or `in_flight`. That step reads the payout at the provider, turns its
+      status and failure code into an outcome (`app/payouts/outcomes.py: classify`), and
+      applies it (`app/payouts/progress.py: apply_provider_outcome`, next step). Between
+      checks it waits in `DBOS.recv` for a wake-up message or the poll interval, which
+      doubles from `PAYOUT_POLL_INTERVAL_SECONDS` up to `PAYOUT_MAX_POLL_INTERVAL_SECONDS`.
+      A payout still waiting after `PAYOUT_MAX_WAIT_SECONDS` (four days: an RTGS payout
+      queued over a long weekend) goes to `manual_review`. The status always comes from
+      the provider, never from a webhook's body.
+   4. **Settle, release or reverse.** `apply_provider_outcome` locks the payout and makes
+      only the moves `app/payouts/states.py: TRANSITIONS` allows:
+      - REQUESTED moves it to `in_flight`;
+      - SUCCEEDED posts `settled` (Dr Kliring Payout / Cr Saldo Provider);
+      - FAILED posts `released` (Dr Kliring Payout / Cr Utang Usaha). If the code is
+        TEMPORARY_TRANSFER_ERROR or INSUFFICIENT_BALANCE and attempts are left
+        (`PAYOUT_MAX_ATTEMPTS`), the payout goes back to `approved`;
+      - REVERSED after SUCCEEDED posts `reversed` (Dr Saldo Provider / Cr Utang Usaha);
+      - an unknown status or failure code moves it to `manual_review`, with the reason in
+        `review_reason`. Nothing unknown ever counts as success.
+
+      Anything else, such as FAILED arriving after SUCCEEDED, is ignored.
+   5. **Retry.** `pay_payout` sees `approved`, waits `PAYOUT_RETRY_DELAY_SECONDS` (Xendit
+      says 1-3 hours) in `DBOS.sleep`, and goes back to step 1: attempt *n* + 1 gets a new
+      `reference_id` and a new idempotency key (D22).
+4. **The webhook.** When the payout's status changes, the fake bank POSTs an event such as
+   `v3_payout.succeeded` to `/webhooks/xendit/payouts` (`app/api/routes/webhooks.py:
    receive_payout_event`). It checks `x-callback-token` in constant time
    (`app/providers/webhooks.py: is_valid_callback_token`), stores the raw body once per
-   (provider payout id, status) (`store_event`), replies 200, and only then wakes the
-   workflow (`dbos_client.py: wake_payout_workflow`).
+   (provider payout id, status) (`store_event`), replies 200, and only then queues the
+   provider-event workflow (`dbos_client.py: enqueue_provider_event`). That workflow
+   (`app/payouts/event_workflow.py: apply_provider_event`) runs the same
+   `check_attempt_step` for the attempt the event names, then wakes the payout workflow
+   if it is still waiting. This is how a reversal that arrives days after the payout
+   workflow ended still reaches the ledger.
 5. **Look at it.** `GET /v1/payouts/{id}` (`app/api/routes/payouts.py`, logic in
    `app/payouts/service.py: read_payout`) shows the payout, its attempts and its ledger
    entries. `GET /v1/ledger/entries?payout_id=` (`app/ledger/service.py: list_entries`)
@@ -88,13 +110,31 @@ once"). So every step is written to be repeated:
 |---|---|---|
 | open attempt | the open attempt | returns it; posts nothing |
 | submit | the payout at the provider, by `reference_id` | doesn't send again |
-| wait | the same provider status | reads it again (harmless) |
-| finish | the attempt already closed | returns the payout's status; posts nothing |
+| check and apply | a move already made, or an event already posted | the state machine finds no move; the ledger's unique key posts nothing |
 
 The database constraints are the backstop if this code is ever wrong; see below.
 `tests/test_payout_workflow.py: test_same_payout_retried_three_times_posts_once` runs
 three workflows for one payout at the same time and checks for one posting per event and
-one payout at the bank.
+one payout at the bank. `tests/test_crash_recovery.py` kills a real worker process with
+SIGKILL while the payout is `submitted`, starts a new one, and checks the same thing;
+`ops/crash-demo.sh` does it on the compose stack.
+
+### How each provider failure is handled
+
+The fake bank produces each one on demand (`fakebank/scenarios.py`), and
+`tests/test_failure_modes.py` pays a payout through each:
+
+| Failure (02, §5 and §7) | What the app does |
+|---|---|
+| Timeout after the provider accepted | the submit step retries, finds the payout by `reference_id`, doesn't send again |
+| 500 from the provider | the submit step retries; nothing was accepted, so it sends once |
+| Late webhook | polling settles the payout first; the late event finds nothing to change |
+| Duplicate webhooks | stored once per (provider payout id, status), applied once |
+| Webhooks out of order | the status is read from the provider, and backward moves are ignored |
+| REVERSED after SUCCEEDED | the provider-event workflow posts the reversal |
+| Account-name mismatch | released, never retried |
+| RTGS after the 14:00 WIB cut-off, or a holiday | the workflow keeps waiting, with backoff, until it settles |
+| An unknown status or failure code | `manual_review`, with the reason |
 
 ### What the database refuses on its own
 
@@ -108,7 +148,9 @@ in Postgres, so they hold even if app code is bypassed:
   error, so a correction is always a new entry;
 - **a second open attempt**, and **a second succeeded attempt**, for one payout: partial
   unique indexes;
-- **a payout approved by its drafter:** a check constraint.
+- **a payout approved by its drafter:** a check constraint;
+- **an unknown attempt status or ledger event:** check constraints, widened for
+  reversals by `0003_reversals_and_review.py`.
 
 A database superuser can still switch triggers off; the app's login should never be one.
 
@@ -126,18 +168,29 @@ A database superuser can still switch triggers off; the app's login should never
 | Utang Usaha | Accounts payable: what we owe suppliers | `AccountCode.UTANG_USAHA` |
 | Kliring Payout | Clearing account: money sent to the provider, result not yet known (D20) | `AccountCode.KLIRING_PAYOUT` |
 | Saldo Provider | Our balance held at the payout provider | `AccountCode.SALDO_PROVIDER` |
-| Reserve, settle, release | The three ledger events of an attempt: sent, succeeded, failed | `post_payout_entry`, `EVENT_ACCOUNTS` |
+| Reserve, settle, release, reverse | The ledger events of an attempt: sent, succeeded, failed, returned by the bank after success | `post_payout_entry`, `EVENT_ACCOUNTS` |
+| State machine | The payout states and the only moves allowed between them, each with who may make it | `app/payouts/states.py: TRANSITIONS` |
+| Outcome | What one provider status (and failure code) means: waiting, in flight, succeeded, failed, reversed, manual review | `app/payouts/outcomes.py: classify` |
+| Retryable failure | A failure code Xendit says to retry later: TEMPORARY_TRANSFER_ERROR, INSUFFICIENT_BALANCE | `RETRYABLE_CODES` |
+| Manual review | The state for "a person must check this at the provider"; only a person moves a payout out of it | `send_to_manual_review` |
+| Reversal | The bank returns money it had credited (a dormant or wrong account); SUCCEEDED becomes REVERSED | `_reverse` in `progress.py` |
+| Backward move | News older than what is already applied, such as FAILED after SUCCEEDED; ignored | `can_move` |
+| RTGS cut-off | Bank Indonesia's RTGS takes customer transfers until 14:00 WIB at Xendit, on business days only; Xendit uses it above Rp250 juta | `fakebank/timeline.py` |
+| Scenario | How the fake bank should misbehave for payouts to one account | `fakebank/scenarios.py` |
+| Provider-event workflow | The workflow a stored webhook queues: check the attempt at the provider, apply, wake | `app/payouts/event_workflow.py` |
+| Workflow version | The version DBOS stamps on a started workflow; only a worker of the same version resumes it | `WORKFLOW_VERSION` |
+| Draining | Letting started workflows finish before a version bump | `money-safe pending-workflows` |
 | Deferred constraint trigger | A database check that runs at commit, not at each insert, so an entry's lines can be written one by one | first migration |
 | DBOS | The durable workflow library (D6): saves each step's result in Postgres so a crash resumes | `app/payouts/workflow.py` |
 | Workflow, step | A workflow is the whole payout; a step is one part whose result DBOS saves | `@DBOS.workflow`, `@DBOS.step` |
 | At least once | A step may run again after a crash, so it must be safe to repeat | see the table above |
-| Durable sleep | `DBOS.sleep`: a wait that survives a restart | `wait_for_outcome` |
+| Durable sleep | `DBOS.sleep`: a wait that survives a restart | `pay_payout` |
 | Fake bank | A small app that speaks Xendit's v3 payout API, for tests and the demo (D9) | `fakebank/` |
 | Xendit v3 | The payout provider's API: `POST /v3/payouts`, `GET /v3/payouts/{id}`, `GET /transactions` | `app/providers/` |
 | Webhook | The provider calling us when a payout's status changes | `app/api/routes/webhooks.py` |
 | Callback token | The shared secret in the `x-callback-token` header that proves a webhook came from the provider | `PROVIDER_CALLBACK_TOKEN` |
 | Constant-time compare | Comparing secrets so the time taken doesn't reveal how much matched | `is_valid_callback_token` |
-| Wake-up message | A DBOS message (`DBOS.recv` / `DBOSClient.send`) that ends a workflow's wait early | `PROVIDER_EVENT_TOPIC` |
+| Wake-up message | A DBOS message (`DBOS.send` / `DBOS.recv`) that ends a workflow's wait early | `PROVIDER_EVENT_TOPIC` |
 | Problem response | An error body in `application/problem+json`: title, status, and a detail saying what to do | `app/api/problems.py` |
 | Route, service | A route file only reads the request and calls a service function, which holds the logic | `app/api/routes/`, `*/service.py` |
 
@@ -149,14 +202,25 @@ A database superuser can still switch triggers off; the app's login should never
 - **A new account:** `AccountCode` in `app/ledger/tables.py`, plus a migration that
   inserts its row.
 - **A payout state:** `PayoutStatus` in `app/payouts/tables.py`, plus a migration for the
-  `known_status` check.
+  `known_status` check, plus its moves in `app/payouts/states.py: TRANSITIONS`.
+- **An allowed move:** `TRANSITIONS` in `app/payouts/states.py`.
+- **What a provider status or failure code means:** `KIND_BY_STATUS`, `RETRYABLE_CODES`
+  and `FINAL_CODES` in `app/payouts/outcomes.py`. Anything not listed goes to
+  `manual_review`.
 - **A workflow step:** `app/payouts/workflow.py`. Make it safe to run twice, and add a
   test that runs it twice.
-- **Polling interval or limit:** `PAYOUT_POLL_INTERVAL_SECONDS` and `PAYOUT_MAX_POLLS`
-  in `.env`; defaults in `app/settings.py`.
+- **Polling and retries:** `PAYOUT_POLL_INTERVAL_SECONDS`,
+  `PAYOUT_MAX_POLL_INTERVAL_SECONDS`, `PAYOUT_MAX_WAIT_SECONDS`, `PAYOUT_MAX_ATTEMPTS`,
+  `PAYOUT_RETRY_DELAY_SECONDS` and `PROVIDER_TIMEOUT_SECONDS` in `.env`; defaults and
+  where they come from in `app/settings.py`.
 - **The provider request shape:** `app/providers/xendit_schemas.py`. The client and the
   fake bank both use it.
-- **How fast the fake bank settles:** `FAKEBANK_SETTLE_AFTER_SECONDS`.
+- **How fast the fake bank settles:** `FAKEBANK_SETTLE_AFTER_SECONDS`; the other
+  `FAKEBANK_*` timings and the RTGS holidays are in `fakebank/app.py: FakeBankSettings`.
+- **A new fake-bank failure mode:** a field on `Scenario` in `fakebank/scenarios.py`, its
+  effect in `fakebank/timeline.py` or `fakebank/app.py`, and a test in
+  `tests/test_failure_modes.py`.
+- **A workflow's steps:** bump `WORKFLOW_VERSION` and drain first (docs/deploy.md).
 - **A new endpoint:** a thin route in `app/api/routes/`, logic in the area's service
   module, and its row in [api.md](api.md). Errors raise `ProblemError`.
 - **The webhook token:** `PROVIDER_CALLBACK_TOKEN` (the fake bank sends the same value as
@@ -172,11 +236,18 @@ A database superuser can still switch triggers off; the app's login should never
   test mode, and the fake bank assumes it does.
 - **A counter id would reuse references.** Payout ids are UUIDs because a demo reset
   would restart a counter, and the provider would match a new payout to an old one.
-- **DBOS recovers only its own code version.** DBOS names each build by a hash of the
-  workflow code and resumes unfinished workflows only for the same hash. A deploy that
-  changes the code while a payout is mid-flight leaves that workflow pending. Slice 2,
-  which adds the crash tests, decides how deploys drain or upgrade (DBOS's
-  `application_version` or `auto_upgrade` settings).
+- **DBOS recovers only its own code version.** By default DBOS names each build by a
+  hash of the workflow code and resumes unfinished workflows only for the same hash, so
+  any deploy would strand a payout mid-flight. The version is pinned instead
+  (`WORKFLOW_VERSION`, passed as DBOS's `application_version` in `app/worker.py:
+  dbos_config`) and bumped only when the steps change, after draining. Workflows queued
+  but not yet started carry no version, so any worker may start them.
+- **Sending to a workflow that doesn't exist is an error.** `DBOS.send` to an unknown id
+  raises, so the provider-event workflow checks `DBOS.get_workflow_status` first (a payout
+  run under another id, as in some tests, has no `payout-<id>` workflow).
+- **A provider response can carry a status nobody listed.** The response models keep
+  `status` and `failure_code` as plain strings, so an unknown value reaches
+  `classify` and `manual_review` instead of failing to parse and crashing the step.
 - **Cancelling doesn't interrupt a wait.** `DBOS.cancel_workflow` stops a workflow at its
   next step; one blocked in `DBOS.recv` keeps waiting until the timeout. To end a wait
   now, send it the wake-up message (the wake-up test does this in its clean-up).

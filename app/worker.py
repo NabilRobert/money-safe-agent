@@ -8,23 +8,30 @@ import threading
 
 from dbos import DBOS, DBOSConfig
 
+# Importing the workflow modules registers their workflows with DBOS.
+from app.payouts import event_workflow as event_workflow
 from app.payouts.dbos_client import APP_NAME
 from app.payouts.workflow import PAYOUT_QUEUE
 from app.settings import Settings
 
 
-def launch_dbos(settings: Settings) -> None:
+def dbos_config(settings: Settings) -> DBOSConfig:
     # No Conductor key or URL: DBOS's hosted and self-hosted consoles are proprietary (D6).
-    config: DBOSConfig = {
+    return {
         "name": APP_NAME,
         "system_database_url": settings.dbos_database_url,
+        "application_version": settings.workflow_version,
     }
-    DBOS(config=config)
+
+
+def launch_dbos(settings: Settings) -> None:
+    """Start DBOS and listen on the payout queue (payouts and provider events)."""
+    DBOS(config=dbos_config(settings))
     DBOS.launch()
+    DBOS.register_queue(PAYOUT_QUEUE)
 
 
 def run_worker(settings: Settings) -> None:
-    """Launch DBOS, listen on the payout queue, and run until the process is stopped."""
+    """Launch DBOS and run workflows until the process is stopped."""
     launch_dbos(settings)
-    DBOS.register_queue(PAYOUT_QUEUE)
     threading.Event().wait()

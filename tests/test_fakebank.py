@@ -1,25 +1,15 @@
-"""The fake bank's happy path and its idempotency rules, which follow Xendit's docs."""
+"""The fake bank's happy path and its idempotency rules, which follow Xendit's docs.
+Its failure modes are in test_fakebank_failures.py."""
 
 import time
 
 from fastapi.testclient import TestClient
 
 from fakebank.app import FakeBankSettings, create_app
+from tests.support import payout_body
 
 REFERENCE_ID = "11111111-2222-3333-4444-555555555555-1"
-PAYOUT_BODY = {
-    "reference_id": REFERENCE_ID,
-    "recipient": {
-        "business_name": "CV Contoh Sinar Abadi",
-        "account_details": {
-            "account_holder_name": "CV CONTOH SINAR ABADI",
-            "account_number": "0000123456",
-            "routing_value_1": "CENAIDJA",
-        },
-    },
-    "payout_details": {"destination_amount": 10_900_000},
-    "description": "CONTOH INV-001",
-}
+PAYOUT_BODY = payout_body(REFERENCE_ID)
 
 
 def test_payout_is_accepted_then_reports_succeeded() -> None:

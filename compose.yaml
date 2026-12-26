@@ -2,7 +2,8 @@
 #   cp .env.example .env   # then set POSTGRES_PASSWORD and PROVIDER_CALLBACK_TOKEN
 #   docker compose up -d --build
 # Only the API (with the provider webhook) is published, on APP_PUBLISH (loopback by default). On the shared server
-# the existing reverse proxy forwards HTTPS to it (docs/deploy.md).
+# the existing reverse proxy forwards HTTPS to it (docs/deploy.md). The fake bank, and its /control route, stay on the
+# compose network.
 name: money-safe-agent
 
 x-app: &app
@@ -14,6 +15,8 @@ x-app: &app
     PROVIDER_SECRET_KEY: ${PROVIDER_SECRET_KEY:-xnd_development_fakebank}
     PROVIDER_CALLBACK_TOKEN: ${PROVIDER_CALLBACK_TOKEN:?set PROVIDER_CALLBACK_TOKEN in .env}
     PAYOUT_POLL_INTERVAL_SECONDS: ${PAYOUT_POLL_INTERVAL_SECONDS:-10}
+    # Bump only when the workflows' steps change, after draining (docs/deploy.md).
+    WORKFLOW_VERSION: ${WORKFLOW_VERSION:-1}
   restart: unless-stopped
 
 services:

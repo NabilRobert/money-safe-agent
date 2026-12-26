@@ -15,8 +15,6 @@ from app.providers.xendit_schemas import (
 )
 from app.settings import Settings
 
-REQUEST_TIMEOUT_SECONDS = 30.0
-
 
 class XenditClient:
     def __init__(self, settings: Settings) -> None:
@@ -25,7 +23,7 @@ class XenditClient:
             base_url=settings.provider_base_url,
             auth=(settings.provider_secret_key, ""),
             headers={"api-version": API_VERSION},
-            timeout=REQUEST_TIMEOUT_SECONDS,
+            timeout=settings.provider_timeout_seconds,
         )
 
     def close(self) -> None:

@@ -1,17 +1,25 @@
-"""The fake bank: a stand-in payout provider that speaks Xendit's v3 API (D9).
+"""The fake bank: a stand-in payout provider that speaks Xendit's v3 API (D9), and fails
+the way the real one does.
 
-Slice 1 builds the happy path only: every payout is ACCEPTED, then reports SUCCEEDED
-once `FAKEBANK_SETTLE_AFTER_SECONDS` have passed. If `FAKEBANK_CALLBACK_URL` is set, it
-also POSTs a `v3_payout.succeeded` webhook there at that moment. Idempotency behaves as Xendit
-documents it: the same key with the same body returns the first payout, and the same
-key with a different body is refused with 409 DUPLICATE_ERROR. The failure modes
-(timeouts, 500s, late or duplicate webhooks, reversals) are slice 2.
+Every payout is ACCEPTED, then moves through REQUESTED to its final status once
+`FAKEBANK_SETTLE_AFTER_SECONDS` have passed (longer for an RTGS payout that waits for
+the next business day). If `FAKEBANK_CALLBACK_URL` is set, it POSTs Xendit's webhooks
+there. Idempotency behaves as Xendit documents it: the same key with the same body
+returns the first payout, and the same key with a different body is refused with 409
+DUPLICATE_ERROR.
+
+What goes wrong is chosen per destination account through `PUT /control/accounts/...`
+(`scenarios.py`). That route is for tests and demos on the compose network only: the
+fake bank is never published or proxied (docs/api.md).
 
 State lives in memory, so restarting the fake bank forgets every payout.
 
     uvicorn fakebank.app:app --port 8100
 """
 
+import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import FastAPI, Header, Query
@@ -24,13 +32,16 @@ from app.providers.xendit_schemas import (
     ProviderError,
     TransactionList,
 )
+from fakebank.scenarios import AccountSetup, ScenarioBook
 from fakebank.store import PayoutStore
+from fakebank.timeline import Timings, plan_payout, waits_for_next_business_day
 from fakebank.webhooks import WebhookSender
 
 DUPLICATE_KEY_MESSAGE = (
     "A payout with this idempotency key already exists. If you meant to execute a "
     "different request, please use another idempotency key."
 )
+SERVER_ERROR_MESSAGE = "An unexpected error occurred. Our team has been notified."
 
 
 class FakeBankSettings(BaseSettings):
@@ -38,9 +49,23 @@ class FakeBankSettings(BaseSettings):
 
     # BI-FAST takes about 15 minutes in real life (02, §4); a demo shouldn't wait that long.
     settle_after_seconds: float = 2.0
+    # An RTGS payout after the 14:00 WIB cut-off or on a holiday waits for the next
+    # business day; this is that wait, compressed.
+    queued_settle_seconds: float = 30.0
+    # WIB dates on which RTGS doesn't run, as JSON: ["2026-12-25"]. Weekends never run.
+    holidays: list[date] = []
+    reverse_after_seconds: float = 2.0
+    late_webhook_seconds: float = 10.0
+    # How long a "timeout_after_accept" reply hangs: longer than the client's timeout
+    # (PROVIDER_TIMEOUT_SECONDS, 30 by default).
+    accept_timeout_seconds: float = 35.0
     # Where to send webhooks, with which x-callback-token. Empty URL: no webhooks.
     callback_url: str = ""
     callback_token: str = ""
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 def error_response(status_code: int, error_code: str, message: str) -> JSONResponse:
@@ -48,24 +73,37 @@ def error_response(status_code: int, error_code: str, message: str) -> JSONRespo
     return JSONResponse(status_code=status_code, content=body.model_dump())
 
 
-def create_app(settings: FakeBankSettings) -> FastAPI:
+def timings_for(request: CreatePayoutRequest, now: datetime, settings: FakeBankSettings) -> Timings:
+    amount = request.payout_details.destination_amount
+    is_queued = waits_for_next_business_day(amount, now, set(settings.holidays))
+    settle = settings.queued_settle_seconds if is_queued else settings.settle_after_seconds
+    return Timings(settle, settings.reverse_after_seconds, settings.late_webhook_seconds)
+
+
+def create_app(settings: FakeBankSettings, clock: Callable[[], datetime] = utc_now) -> FastAPI:
+    """The fake bank. `clock` is replaceable so tests can send a payout at 15:00 WIB."""
     fakebank = FastAPI(title="fake bank (Xendit v3 shapes)")
+    book = ScenarioBook()
     on_accept = None
     if settings.callback_url:
-        sender = WebhookSender(
-            settings.callback_url, settings.callback_token, settings.settle_after_seconds
-        )
-        on_accept = sender.schedule_success
-    store = PayoutStore(settings.settle_after_seconds, on_accept)
+        on_accept = WebhookSender(settings.callback_url, settings.callback_token).schedule
+    store = PayoutStore(on_accept)
 
     @fakebank.post("/v3/payouts", response_model=Payout)
     def create_payout(
         request: CreatePayoutRequest,
         idempotency_key: Annotated[str | None, Header(max_length=100)] = None,
     ) -> Payout | JSONResponse:
-        payout = store.create(request, idempotency_key)
+        scenario = book.scenario_for(request)
+        fault = book.take_accept_fault(request.reference_id, scenario)
+        if fault == "server_error":
+            return error_response(500, "SERVER_ERROR", SERVER_ERROR_MESSAGE)
+        plan = plan_payout(scenario, timings_for(request, clock(), settings))
+        payout = store.create(request, idempotency_key, plan)
         if payout is None:
             return error_response(409, "DUPLICATE_ERROR", DUPLICATE_KEY_MESSAGE)
+        if fault == "timeout_after_accept":
+            time.sleep(settings.accept_timeout_seconds)
         return payout
 
     @fakebank.get("/v3/payouts/{payout_id}", response_model=Payout)
@@ -78,6 +116,11 @@ def create_app(settings: FakeBankSettings) -> FastAPI:
     @fakebank.get("/transactions")
     def list_transactions(reference_id: Annotated[str, Query(min_length=1)]) -> TransactionList:
         return TransactionList(has_more=False, data=store.transactions_for(reference_id))
+
+    @fakebank.put("/control/accounts/{account_number}", status_code=204)
+    def set_up_account(account_number: str, setup: AccountSetup) -> None:
+        """Internal only: how payouts to this account behave from now on."""
+        book.set_account(account_number, setup)
 
     return fakebank
 

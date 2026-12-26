@@ -1,29 +1,26 @@
-"""The database side of paying out: open an attempt, record that the provider accepted
-it, and finish it. Each function runs inside the caller's transaction.
+"""The database side of sending a payout: open an attempt and record that the provider
+accepted it. What happens after that is in `progress.py`. Each function runs inside the
+caller's transaction.
 
 The workflow's steps run at least once (D6), so each function must give the same result
 when run again after it already committed. They do this by locking the payout row, then
 checking what is already there before writing:
 - `open_attempt` returns the open attempt if there is one, and opens one only for an
   approved payout;
-- `finish_attempt` does nothing to an attempt that is already closed.
+- `record_acceptance` keeps the first provider id it was given.
 The database constraints are the backstop if this code is ever wrong.
 """
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ledger.posting import post_payout_entry
-from app.payouts.tables import Payout, PayoutAttempt
-
-# The provider results that end an attempt in slice 1. The others go to manual_review
-# in slice 2; they never count as success.
-FinalOutcome = Literal["SUCCEEDED", "FAILED"]
+from app.payouts.states import Actor, can_move
+from app.payouts.tables import Payout, PayoutAttempt, PayoutStatus
 
 
 class PayoutNotFoundError(LookupError):
@@ -41,12 +38,21 @@ class OpenAttempt:
     provider_payout_id: str | None
 
 
-def _lock_payout(session: Session, payout_id: UUID) -> Payout:
+def lock_payout(session: Session, payout_id: UUID) -> Payout:
     # The row lock makes concurrent workflows for one payout take turns here.
     payout = session.get(Payout, payout_id, with_for_update=True)
     if payout is None:
         raise PayoutNotFoundError(payout_id)
     return payout
+
+
+def move_payout(payout: Payout, target: PayoutStatus, actor: Actor) -> bool:
+    """Make the move if the state machine allows it. Returns False when it was ignored."""
+    if not can_move(payout.status, target, actor):
+        return False
+    payout.status = target
+    payout.updated_at = datetime.now(UTC)
+    return True
 
 
 def _describe(attempt: PayoutAttempt, payout: Payout) -> OpenAttempt:
@@ -65,7 +71,7 @@ def open_attempt(session: Session, payout_id: UUID) -> OpenAttempt | None:
     Returns None when the payout can't be paid now: it already succeeded or failed, or
     it isn't approved.
     """
-    payout = _lock_payout(session, payout_id)
+    payout = lock_payout(session, payout_id)
     existing = session.scalar(
         select(PayoutAttempt).where(
             PayoutAttempt.payout_id == payout_id, PayoutAttempt.status == "open"
@@ -91,28 +97,8 @@ def record_acceptance(
     session: Session, payout_id: UUID, attempt_number: int, provider_payout_id: str
 ) -> None:
     """Note the provider's id for the attempt and mark the payout submitted."""
-    payout = _lock_payout(session, payout_id)
+    payout = lock_payout(session, payout_id)
     attempt = session.get_one(PayoutAttempt, (payout_id, attempt_number))
     if attempt.provider_payout_id is None:
         attempt.provider_payout_id = provider_payout_id
-    if payout.status == "approved":
-        payout.status = "submitted"
-        payout.updated_at = datetime.now(UTC)
-
-
-def finish_attempt(
-    session: Session, payout_id: UUID, attempt_number: int, outcome: FinalOutcome
-) -> str:
-    """Settle or release the attempt's amount and close it. Returns the payout's status."""
-    payout = _lock_payout(session, payout_id)
-    attempt = session.get_one(PayoutAttempt, (payout_id, attempt_number))
-    if attempt.status != "open":
-        return payout.status
-    succeeded = outcome == "SUCCEEDED"
-    event = "settled" if succeeded else "released"
-    post_payout_entry(session, payout_id, attempt_number, event, payout.amount)
-    attempt.status = "succeeded" if succeeded else "failed"
-    attempt.closed_at = datetime.now(UTC)
-    payout.status = attempt.status
-    payout.updated_at = datetime.now(UTC)
-    return payout.status
+    move_payout(payout, "submitted", "provider")

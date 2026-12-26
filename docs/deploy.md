@@ -38,7 +38,7 @@ and the internet can't.
    ```
 
    `migrate` should show "Exited (0)", `app` "healthy", and the rest "running". Check memory
-   with `docker stats --no-stream` against the `mem_limit` in `compose.yaml` (about 260 MB
+   with `docker stats --no-stream` against the `mem_limit` in `compose.yaml` (about 255 MB
    in all when idle, measured on 2026-12-26).
 5. **HTTPS.** Add `ops/Caddyfile.example`'s block to the reverse proxy's configuration,
    with `APP_PUBLISH` as the upstream. Validate the configuration, then reload the proxy;
@@ -52,9 +52,29 @@ and the internet can't.
 git pull && docker compose up -d --build
 ```
 
-`migrate` runs first on every start, and the API and worker wait for it.
-A workflow that is mid-flight during an update stays pending if the update changes the
-workflow code (see "Traps" in [guide.md](guide.md)); slice 2 settles how deploys drain.
+`migrate` runs first on every start, and the API and worker wait for it. A payout that is
+mid-flight carries on after the update: the new worker resumes it, because the workflow
+version (`WORKFLOW_VERSION`, 1 by default) is pinned rather than a hash of the code.
+
+### When the workflows' steps change: drain, then bump
+
+DBOS resumes a started workflow only on a worker of the same version, and replays its
+saved steps in order. An update that adds, removes or reorders steps in
+`app/payouts/workflow.py` or `event_workflow.py` must therefore not meet a workflow
+started by the old code:
+
+1. Stop new work: `docker compose stop app` (no new payouts or webhooks; Xendit retries
+   webhooks for a day, so none are lost).
+2. Let the worker finish what it started. `docker compose exec worker money-safe
+   pending-workflows` lists unfinished workflows per version; wait until the current
+   version shows none. Workflows shown as "any" are queued but not started, and any
+   version may run them.
+3. Deploy with `WORKFLOW_VERSION` raised by one in `.env`, then
+   `docker compose up -d --build`.
+
+A payout that can't finish, such as an RTGS payout queued over a holiday, can wait up to
+`PAYOUT_MAX_WAIT_SECONDS`. If the bump can't wait that long, leave the old worker running
+beside the new one until its version drains.
 
 ## Stopping
 

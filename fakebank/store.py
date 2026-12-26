@@ -1,7 +1,8 @@
 """The fake bank's memory: the payouts it has accepted, found by id, key or reference.
 
-A payout's status is worked out when it is read, from how long ago it was accepted, so
-nothing runs in the background.
+Each payout is stored with its plan: status changes and webhooks (`timeline.py`). Its status is
+worked out when it is read, from how long ago it was accepted, so nothing runs in the
+background.
 """
 
 import threading
@@ -10,8 +11,18 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Final, Literal
 
 from app.providers.xendit_schemas import CreatePayoutRequest, Payout, Transaction
+from fakebank.timeline import PayoutPlan, status_at
+
+TransactionStatus = Literal["PENDING", "SUCCESS", "FAILED", "VOIDED", "REVERSED"]
+TRANSACTION_STATUS_BY_PAYOUT_STATUS: Final[dict[str, TransactionStatus]] = {
+    "SUCCEEDED": "SUCCESS",
+    "FAILED": "FAILED",
+    "REJECTED": "FAILED",
+    "REVERSED": "REVERSED",
+}
 
 
 @dataclass(frozen=True)
@@ -19,6 +30,7 @@ class StoredPayout:
     accepted: Payout
     request: CreatePayoutRequest
     accepted_at: float  # time.monotonic() when it was accepted.
+    plan: PayoutPlan
 
 
 def utc_timestamp() -> str:
@@ -26,17 +38,19 @@ def utc_timestamp() -> str:
 
 
 class PayoutStore:
-    def __init__(
-        self, settle_after_seconds: float, on_accept: Callable[[Payout], None] | None = None
-    ) -> None:
-        self._settle_after_seconds = settle_after_seconds
-        # Called once for each newly accepted payout (to schedule its webhook); None: no hook.
+    def __init__(self, on_accept: Callable[[StoredPayout], None] | None = None) -> None:
+        # Called once for each newly accepted payout (to schedule its webhooks); None: no hook.
         self._on_accept = on_accept
         self._lock = threading.Lock()
         self._by_id: dict[str, StoredPayout] = {}
         self._by_key: dict[str, StoredPayout] = {}
 
-    def create(self, request: CreatePayoutRequest, idempotency_key: str | None) -> Payout | None:
+    def create(
+        self,
+        request: CreatePayoutRequest,
+        idempotency_key: str | None,
+        plan: PayoutPlan,
+    ) -> Payout | None:
         """Accept a payout. None means the key was already used with a different body."""
         # Xendit gives a request without a key a random one, so it is never a repeat.
         key = idempotency_key or str(uuid.uuid4())
@@ -44,11 +58,11 @@ class PayoutStore:
             earlier = self._by_key.get(key)
             if earlier is not None:
                 return earlier.accepted if earlier.request == request else None
-            stored = StoredPayout(self._accept(request), request, time.monotonic())
+            stored = StoredPayout(self._accept(request), request, time.monotonic(), plan)
             self._by_key[key] = stored
             self._by_id[stored.accepted.payout_id] = stored
         if self._on_accept is not None:
-            self._on_accept(stored.accepted)
+            self._on_accept(stored)
         return stored.accepted
 
     def get(self, payout_id: str) -> Payout | None:
@@ -57,9 +71,10 @@ class PayoutStore:
             stored = self._by_id.get(payout_id)
         if stored is None:
             return None
-        if time.monotonic() - stored.accepted_at < self._settle_after_seconds:
-            return stored.accepted
-        return stored.accepted.model_copy(update={"status": "SUCCEEDED"})
+        current = status_at(stored.plan.changes, time.monotonic() - stored.accepted_at)
+        return stored.accepted.model_copy(
+            update={"status": current.status, "failure_code": current.failure_code}
+        )
 
     def transactions_for(self, reference_id: str) -> list[Transaction]:
         with self._lock:
@@ -73,7 +88,7 @@ class PayoutStore:
                     id=f"txn_{payout.payout_id.removeprefix('po-')}",
                     product_id=payout.payout_id,
                     reference_id=payout.reference_id,
-                    status="SUCCESS" if payout.status == "SUCCEEDED" else "PENDING",
+                    status=TRANSACTION_STATUS_BY_PAYOUT_STATUS.get(payout.status, "PENDING"),
                     amount=payout.destination_amount,
                 )
             )

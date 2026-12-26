@@ -26,6 +26,7 @@ class PayoutView(BaseModel):
     amount: int  # Whole rupiah.
     description: str
     status: str
+    review_reason: str | None  # Why it is in manual_review; None if it never went there.
     drafted_by: str
     approved_by: str | None  # None while it waits for a checker.
     attempts: list[AttemptView]
@@ -48,6 +49,7 @@ def read_payout(session: Session, payout_id: UUID) -> PayoutView | None:
         amount=payout.amount,
         description=payout.description,
         status=payout.status,
+        review_reason=payout.review_reason,
         drafted_by=payout.drafted_by,
         approved_by=payout.approved_by,
         attempts=[AttemptView.model_validate(a, from_attributes=True) for a in attempts],
