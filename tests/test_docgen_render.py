@@ -2,7 +2,7 @@
 noisy images rebuild identically from their seed.
 
 These need WeasyPrint's Pango library. On macOS run the tests as
-`uv run --env-file docgen/macos.env pytest` (docs/guide.md, "Traps").
+`uv run --env-file docgen/macos.env pytest` (docs/generator.md, "Traps").
 """
 
 import io
@@ -99,7 +99,7 @@ render_pack(CASES[4](Generator.seeded(401), "render-4"), Path(sys.argv[1]))
 def test_photographed_invoice_is_a_png_that_rebuilds_identically(tmp_path: Path) -> None:
     """Each render runs in a fresh process, as the CLI does. Augraphy draws from the global
     random generators it seeds, so a thread drawing from them meanwhile (DBOS, in the rest
-    of this suite) would change the image; see docs/guide.md, "Traps"."""
+    of this suite) would change the image; see docs/generator.md, "Traps"."""
     folders = [tmp_path / "first", tmp_path / "second"]
     for folder in folders:
         # The script is a fixed string above and sys.executable is this venv's Python.

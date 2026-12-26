@@ -111,7 +111,7 @@ def add_noise(page: Image.Image, style: DocumentStyle, seed: int) -> Image.Image
     pipeline = pipeline_for(style, seed)
     # Augraphy 8.2 writes every input image into ./augraphy_cache under the current
     # directory, unasked. Running it from a throwaway folder keeps that out of the repo.
-    # chdir is process-wide; the generator runs single-threaded (docs/guide.md, "Traps").
+    # chdir is process-wide; the generator runs single-threaded (docs/generator.md, "Traps").
     with tempfile.TemporaryDirectory() as scratch, contextlib.chdir(scratch):
         damaged = pipeline(np.asarray(page, dtype=np.uint8))
     return Image.fromarray(damaged)
