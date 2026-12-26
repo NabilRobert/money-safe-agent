@@ -28,10 +28,11 @@ small scale and shows the joint holding under failure.
   - idempotency keys with no published retention window.
 
   See [02-how-real-payments-work.md](02-how-real-payments-work.md).
-- **Duplicate or erroneous payments** are a measured cost in accounts payable: APQC's
-  benchmark puts them at about 0.8–2% of disbursements
-  ([CFO.com](https://www.cfo.com/news/metric-of-the-month-detect-and-prevent-duplicate-or-erroneous-payments/)).
-  That's a US figure; no Indonesian figure was found.
+- **Duplicate or erroneous payments** are a known cost in accounts payable. APQC's
+  practitioner surveys put them at about 0.8–2% of disbursements, as quoted by
+  [CFO.com](https://www.cfo.com/news/metric-of-the-month-detect-and-prevent-duplicate-or-erroneous-payments/)
+  *(unverified: APQC's own page wasn't readable, and no peer-reviewed rate exists; see
+  [09](09-related-research.md))*. It's a US figure; no Indonesian figure was found.
 
 ## Who has this problem
 
@@ -49,9 +50,12 @@ is manual, and the errors are the expensive kind: duplicates, wrong amounts, and
 | Match invoice to purchase order and delivery note | Call the payout provider |
 | Work out PPN and PPh 23 and draft the payout | Write to the ledger |
 | Flag mismatches, duplicates and bank-account changes | Change a supplier's bank details |
-| Explain each flag in plain words | See documents outside the current batch |
+| Read what code can't: scans, handwriting, free-text letters | See documents outside the current batch |
+| Draft a payout naming the supplier and invoices | Choose the bank account: code always takes it from the supplier record |
 
-Everything in the right-hand column is enforced in code and policy, not in the prompt.
+Everything in the right-hand column is enforced in code and policy, not in the prompt. Code
+reads each document first, and the model is called only for what code can't read (D21), so
+most packs cost nothing to process.
 
 ## What "done" looks like
 

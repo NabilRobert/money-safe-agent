@@ -23,9 +23,12 @@ Synthetic data and test-mode money only. No real company, person or bank account
 | [06-design-doc-outline.md](06-design-doc-outline.md) | Trade-offs, what breaks at 10x load, what's next |
 | [07-demo.md](07-demo.md) | The two-minute demo |
 | [08-decisions.md](08-decisions.md) | Phase 5 decisions with the options considered, and the reuse map |
+| [09-related-research.md](09-related-research.md) | The papers behind the design, and the gaps where none exist |
 
 ## Status
 
 - Target, shape and frameworks approved on 2026-12-25.
+- Whole plan reviewed on 2026-12-26: code-first reading to keep model cost near zero, payout
+  attempts, the bank-change flow, two more eval cases, and the research doc (D21–D26).
 - Open before building: the Xendit test account (created by the owner at slice 6) and the
   questions listed at the end of [08-decisions.md](08-decisions.md).

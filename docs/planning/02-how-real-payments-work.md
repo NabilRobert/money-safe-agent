@@ -16,6 +16,9 @@ on a blog is marked *(unverified)*. Read on 2026-12-25.
 | Pay | On the due date, often in batches | Payment instruction |
 | Proof and books | Transfer receipt to the supplier; journal entries; withheld tax deposited | Bukti transfer, journal, BPPU |
 
+The three-way match compares quantities as well as prices. An invoice for 100 units
+against a surat jalan for 60 is held, or paid for 60 only *(standard practice, unverified)*.
+
 Sources: the document flow is from [HashMicro on tukar faktur](https://www.hashmicro.com/id/blog/tukar-faktur/)
 *(unverified, a vendor blog)*. Maker-checker roles are built into
 [Midtrans Payouts](https://docs.midtrans.com/docs/disbursement-account-dashboard-usage).
@@ -41,6 +44,12 @@ Net 30 is the most common payment term *(unverified)*; no regulation fixes busin
 | **Invoice total** | **Rp11.100.000** |
 | PPh 23 withheld = 2% × 10.000.000 | Rp200.000 |
 | **Paid to the supplier** | **Rp10.900.000** |
+
+**Worked example, a goods invoice:** the same DPP of Rp10.000.000 gives the same PPN and the
+same total, Rp11.100.000, but **nothing is withheld**, so Rp11.100.000 is paid. PPh 23 covers
+services and rent, not goods. PPh 22 is collected only by the parties that Pasal 22 of
+UU 36/2008 names, such as government treasurers and specified bodies, not by an ordinary
+private buyer. Withholding on a goods invoice is therefore an error the checks must catch.
 
 ## 3. The faktur pajak (Coretax era)
 
@@ -149,12 +158,16 @@ standard practice for the worked example above.
 | Event | Debit | Credit |
 |---|---|---|
 | Invoice received | Beban Jasa 10.000.000; PPN Masukan 1.100.000 | Utang Usaha 10.900.000; Utang PPh 23 200.000 |
-| Payout created | Utang Usaha 10.900.000 | Dana dalam Perjalanan (payouts in transit) 10.900.000 |
-| Provider reports SUCCEEDED | Dana dalam Perjalanan 10.900.000 | Saldo Provider 10.900.000 |
-| Provider reports FAILED | Dana dalam Perjalanan 10.900.000 | Utang Usaha 10.900.000 |
+| Payout created | Utang Usaha 10.900.000 | Kliring Payout (payout clearing) 10.900.000 |
+| Provider reports SUCCEEDED | Kliring Payout 10.900.000 | Saldo Provider 10.900.000 |
+| Provider reports FAILED | Kliring Payout 10.900.000 | Utang Usaha 10.900.000 |
 | Provider reports REVERSED after success | Saldo Provider 10.900.000 | Utang Usaha 10.900.000 |
 | Provider fee | Beban Administrasi Bank | Saldo Provider |
 | Withheld tax deposited | Utang PPh 23 200.000 | Kas di Bank 200.000 |
+
+Kliring Payout is a clearing account: credited when a payout is sent, and cleared when the
+provider reports the result. It isn't called *Dana dalam Perjalanan*, because that name
+usually means an asset (cash in transit), and here the balance is credit-side.
 
 Corrections are new entries. Nothing posted is ever edited.
 
@@ -163,6 +176,7 @@ Corrections are new entries. Nothing posted is ever edited.
 | Mismatch | Usual cause |
 |---|---|
 | Duplicate payout | a retry without the same idempotency key, or after the key expired |
+| Duplicate invoice paid | the same invoice re-sent under a slightly different number (`INV-001`, `INV001`) |
 | Booked as paid, actually failed | posted on "created" instead of on success |
 | Success, then reversal | a dormant or invalid account found after crediting |
 | Wrong account or name | bad supplier data, or no name check before paying |
