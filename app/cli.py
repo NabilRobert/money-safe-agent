@@ -2,6 +2,7 @@
 
 money-safe migrate
 money-safe worker
+money-safe pending-workflows
 money-safe create-payout --supplier-name "CV Contoh Sinar" ... --drafted-by sari --approved-by budi
 """
 
@@ -13,7 +14,7 @@ from alembic.config import Config
 from dbos import DBOS
 
 from app.db import get_sessionmaker
-from app.payouts.dbos_client import enqueue_payout
+from app.payouts.dbos_client import count_unfinished_workflows, enqueue_payout
 from app.payouts.hand_entry import HandEnteredPayout, insert_approved_payout
 from app.settings import get_settings
 from app.worker import run_worker
@@ -33,6 +34,16 @@ def migrate() -> None:
 def worker() -> None:
     """Run payout workflows until stopped."""
     run_worker(get_settings())
+
+
+@cli.command("pending-workflows")
+def pending_workflows() -> None:
+    """Count unfinished workflows per version, to drain one before bumping WORKFLOW_VERSION."""
+    counts = count_unfinished_workflows()
+    if not counts:
+        typer.echo("No unfinished workflows.")
+    for version, count in sorted(counts.items()):
+        typer.echo(f"version {version}: {count} unfinished")
 
 
 @cli.command("create-payout")

@@ -1,17 +1,15 @@
-"""Webhook intake: check the token, store the raw event once, and say whom to wake.
+"""Webhook intake: check the token and store the raw event once.
 
 Nothing here changes a payout or the ledger. The route stores the event and returns at
-once; the payout's workflow, once woken, reads the status from the provider itself.
+once; the provider-event workflow (`app/payouts/event_workflow.py`) then reads the
+status from the provider itself.
 """
 
 import hmac
-from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.payouts.tables import PayoutAttempt
 from app.providers.tables import ProviderEvent
 from app.providers.xendit_schemas import PayoutWebhookEvent
 
@@ -26,10 +24,11 @@ def is_valid_callback_token(given: str | None, expected: str) -> bool:
     return hmac.compare_digest(given.encode(), expected.encode())
 
 
-def store_event(session: Session, event: PayoutWebhookEvent, raw_body: str) -> UUID | None:
-    """Store the event unless it is a repeat. Returns the payout to wake, if any.
+def store_event(session: Session, event: PayoutWebhookEvent, raw_body: str) -> int | None:
+    """Store the event unless it is a repeat. Returns the new event's id; None for a repeat.
 
-    None means a duplicate, or a reference we don't know (kept for reconciliation).
+    A repeat is the same (provider payout id, status): Xendit retries a delivery it
+    thinks failed, and sends duplicates anyway (02, §5).
     """
     payout = event.data
     stored_id = session.scalar(
@@ -43,8 +42,4 @@ def store_event(session: Session, event: PayoutWebhookEvent, raw_body: str) -> U
         .on_conflict_do_nothing(constraint="one_event_per_payout_status")
         .returning(ProviderEvent.id)
     )
-    if stored_id is None:
-        return None
-    return session.scalar(
-        select(PayoutAttempt.payout_id).where(PayoutAttempt.reference_id == payout.reference_id)
-    )
+    return stored_id

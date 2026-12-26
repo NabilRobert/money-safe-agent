@@ -29,9 +29,14 @@ from app.settings import get_settings
 from app.worker import launch_dbos
 from fakebank.app import FakeBankSettings, create_app
 
-# Short waits keep the workflow tests fast; the real defaults are in app/settings.py.
-TEST_SETTLE_AFTER_SECONDS = 0.3
-TEST_POLL_INTERVAL_SECONDS = "0.1"
+# Short waits keep the workflow tests fast; the real defaults are in app/settings.py and
+# fakebank/app.py. The fake bank's reply hang is longer than the client's timeout.
+TEST_WORKFLOW_ENVIRONMENT = {
+    "PROVIDER_TIMEOUT_SECONDS": "1",
+    "PAYOUT_POLL_INTERVAL_SECONDS": "0.1",
+    "PAYOUT_MAX_POLL_INTERVAL_SECONDS": "0.2",
+    "PAYOUT_RETRY_DELAY_SECONDS": "0.1",
+}
 SERVER_START_TIMEOUT_SECONDS = 10.0
 
 TEST_CALLBACK_TOKEN = "test-callback-token-not-a-secret"
@@ -113,15 +118,22 @@ def api_url(database_url: str) -> Iterator[str]:  # noqa: ARG001 - the API needs
         yield url
 
 
-@pytest.fixture(scope="session")
-def fakebank_url(api_url: str) -> Iterator[str]:
-    """The fake bank, sending its webhooks to the API above."""
-    settings = FakeBankSettings(
-        settle_after_seconds=TEST_SETTLE_AFTER_SECONDS,
+def fakebank_settings_for(api_url: str) -> FakeBankSettings:
+    return FakeBankSettings(
+        settle_after_seconds=0.3,
+        queued_settle_seconds=1.0,
+        reverse_after_seconds=0.3,
+        late_webhook_seconds=1.0,
+        accept_timeout_seconds=1.5,
         callback_url=f"{api_url}/webhooks/xendit/payouts",
         callback_token=TEST_CALLBACK_TOKEN,
     )
-    with serve_in_thread(create_app(settings)) as url:
+
+
+@pytest.fixture(scope="session")
+def fakebank_url(api_url: str) -> Iterator[str]:
+    """The fake bank, sending its webhooks to the API above."""
+    with serve_in_thread(create_app(fakebank_settings_for(api_url))) as url:
         yield url
 
 
@@ -129,7 +141,7 @@ def fakebank_url(api_url: str) -> Iterator[str]:
 def dbos_launched(database_url: str, fakebank_url: str) -> Iterator[None]:  # noqa: ARG001
     """DBOS running in this process against the test database, paying the fake bank."""
     os.environ["PROVIDER_BASE_URL"] = fakebank_url
-    os.environ["PAYOUT_POLL_INTERVAL_SECONDS"] = TEST_POLL_INTERVAL_SECONDS
+    os.environ.update(TEST_WORKFLOW_ENVIRONMENT)
     get_settings.cache_clear()
     launch_dbos(get_settings())
     yield

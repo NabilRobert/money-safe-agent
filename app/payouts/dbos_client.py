@@ -1,27 +1,28 @@
-"""Talking to payout workflows from outside the worker: queue one, or wake one.
+"""Talking to the worker from outside it: queue a payout or a provider event, or count
+what it still has to finish.
 
-The CLI queues payouts and the webhook wakes them. Both go through DBOS's client, which
-writes to DBOS's tables in Postgres; the worker picks the work up from there.
+The CLI queues payouts and the webhook queues events. Both go through DBOS's client,
+which writes to DBOS's tables in Postgres; the worker picks the work up from there.
 """
 
-import logging
+from collections import Counter
 from functools import lru_cache
 from uuid import UUID
 
 from dbos import DBOSClient, EnqueueOptions
-from dbos import error as dbos_error
 
-from app.payouts.workflow import PAYOUT_QUEUE, PROVIDER_EVENT_TOPIC, WORKFLOW_NAME
+from app.payouts.event_workflow import event_workflow_id
+from app.payouts.workflow import (
+    EVENT_WORKFLOW_NAME,
+    PAYOUT_QUEUE,
+    WORKFLOW_NAME,
+    workflow_id_for,
+)
 from app.settings import get_settings
 
 APP_NAME = "money-safe-agent"
-
-logger = logging.getLogger(__name__)
-
-
-def workflow_id_for(payout_id: UUID) -> str:
-    """One workflow id per payout, so queueing the same payout twice runs it once."""
-    return f"payout-{payout_id}"
+# Workflows a worker still has to run or finish.
+UNFINISHED_STATUSES = ["ENQUEUED", "PENDING"]
 
 
 @lru_cache
@@ -42,11 +43,20 @@ def enqueue_payout(payout_id: UUID) -> None:
     get_dbos_client().enqueue(options, str(payout_id))
 
 
-def wake_payout_workflow(payout_id: UUID) -> None:
-    """Tell the payout's workflow that the provider sent news, so it checks now."""
-    try:
-        get_dbos_client().send(workflow_id_for(payout_id), "provider-event", PROVIDER_EVENT_TOPIC)
-    except dbos_error.DBOSNonExistentWorkflowError:
-        # A payout run some other way (a test, a hand-started workflow) has no workflow
-        # under this id. It still finishes: the workflow polls on a timer as well.
-        logger.warning("No workflow %s to wake", workflow_id_for(payout_id))
+def enqueue_provider_event(event_id: int) -> None:
+    """Have the worker apply a stored webhook event (`event_workflow.py`)."""
+    options: EnqueueOptions = {
+        "queue_name": PAYOUT_QUEUE,
+        "workflow_name": EVENT_WORKFLOW_NAME,
+        "workflow_id": event_workflow_id(event_id),
+    }
+    get_dbos_client().enqueue(options, event_id)
+
+
+def count_unfinished_workflows() -> Counter[str]:
+    """Unfinished workflows per version. Queued-but-unstarted ones show as "any": any
+    version's worker may start them, so only started ones block a version bump."""
+    workflows = get_dbos_client().list_workflows(
+        status=UNFINISHED_STATUSES, load_input=False, load_output=False
+    )
+    return Counter(workflow.app_version or "any" for workflow in workflows)

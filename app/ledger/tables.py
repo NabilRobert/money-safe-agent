@@ -37,7 +37,7 @@ class AccountCode(StrEnum):
 
 # What happened to one payout attempt: reserved when it is sent, then settled on
 # SUCCEEDED or released on FAILED. Reversal comes with slice 2.
-LedgerEvent = Literal["reserved", "settled", "released"]
+LedgerEvent = Literal["reserved", "settled", "released", "reversed"]
 
 
 class Account(Base):
@@ -57,7 +57,9 @@ class JournalEntry(Base):
         UniqueConstraint(
             "payout_id", "attempt_number", "event", name="one_posting_per_attempt_event"
         ),
-        CheckConstraint("event IN ('reserved', 'settled', 'released')", name="known_event"),
+        CheckConstraint(
+            "event IN ('reserved', 'settled', 'released', 'reversed')", name="known_event"
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)

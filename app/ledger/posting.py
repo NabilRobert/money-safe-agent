@@ -20,12 +20,16 @@ EVENT_ACCOUNTS: Final[dict[LedgerEvent, tuple[AccountCode, AccountCode]]] = {
     "reserved": (AccountCode.UTANG_USAHA, AccountCode.KLIRING_PAYOUT),
     "settled": (AccountCode.KLIRING_PAYOUT, AccountCode.SALDO_PROVIDER),
     "released": (AccountCode.KLIRING_PAYOUT, AccountCode.UTANG_USAHA),
+    # The bank returned money it had credited: owed to the supplier again (02, §6). The
+    # provider keeps its fee, which is booked apart (slice 7).
+    "reversed": (AccountCode.SALDO_PROVIDER, AccountCode.UTANG_USAHA),
 }
 
 EVENT_DESCRIPTIONS: Final[dict[LedgerEvent, str]] = {
     "reserved": "Payout sent: amount moved to clearing",
     "settled": "Provider reported SUCCEEDED: clearing paid out",
     "released": "Provider reported FAILED: amount owed to the supplier again",
+    "reversed": "Provider reported REVERSED: amount owed to the supplier again",
 }
 
 

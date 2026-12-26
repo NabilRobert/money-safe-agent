@@ -12,13 +12,13 @@ from sqlalchemy.orm import Session
 
 from app.api.main import api
 from app.payouts.attempts import open_attempt
-from app.payouts.dbos_client import workflow_id_for
 from app.payouts.tables import Payout
 from app.payouts.workflow import (
     PROVIDER_EVENT_TOPIC,
     build_payout_request,
     pay_payout,
     submit_attempt_step,
+    workflow_id_for,
 )
 from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import Payout as ProviderPayout

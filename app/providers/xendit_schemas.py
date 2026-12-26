@@ -19,7 +19,9 @@ from pydantic import BaseModel, Field
 API_VERSION = "2025-09-01"
 
 # The spec's PayoutStatus enum plus COMPLIANCE_REJECTED, which the lifecycle page lists
-# and the spec doesn't. Unknown values will go to manual_review (slice 2).
+# and the spec doesn't. Responses carry the status as a plain string, so a value Xendit
+# adds later still parses; `app/payouts/outcomes.py` sends any unknown one to
+# manual_review.
 ProviderStatus = Literal[
     "ACCEPTED",
     "PENDING_COMPLIANCE_ASSESSMENT",
@@ -89,10 +91,12 @@ class CreatePayoutRequest(BaseModel):
 class Payout(BaseModel):
     payout_id: str  # "po-" followed by a UUID.
     reference_id: str
-    status: ProviderStatus
+    # Known values are ProviderStatus and FailureCode; these stay `str` so an unknown value
+    # reaches the code that sends it to manual_review instead of failing to parse.
+    status: str
     destination_currency: Literal["IDR"]
     destination_amount: int
-    failure_code: FailureCode | None = None  # None unless the payout failed.
+    failure_code: str | None = None  # None unless the payout failed.
     created: str  # ISO 8601, UTC.
     updated: str
 
@@ -125,9 +129,13 @@ WebhookEventName = Literal[
 
 
 class PayoutWebhookEvent(BaseModel):
-    """What Xendit POSTs to our webhook, with an `x-callback-token` header."""
+    """What Xendit POSTs to our webhook, with an `x-callback-token` header.
 
-    event: WebhookEventName
+    `event` is one of WebhookEventName today, kept as `str` so a new event name is still
+    stored instead of being refused (Xendit would retry it for a day, then drop it).
+    """
+
+    event: str
     business_id: str
     created: str  # ISO 8601, UTC.
     data: Payout

@@ -1,5 +1,5 @@
 """The payout workflow (D6): open an attempt and reserve, submit, wait, then settle or
-release (03, step 5).
+release (03, step 5), with a new attempt after a failure Xendit says to retry.
 
 DBOS saves each step's result in Postgres. After a crash the workflow runs again from
 the top, replaying saved results and running the first unfinished step for real. A step
@@ -7,36 +7,36 @@ can therefore run more than once: when it did its work but crashed before DBOS s
 the result. So every step here is safe to repeat:
 - the database steps lock the payout and check before writing (`attempts.py`);
 - `submit_attempt` asks the provider for the attempt's `reference_id` before sending,
-  and sends with that same value as the idempotency key.
+  and sends with that same value as the idempotency key;
+- `check_attempt` reads the provider and applies the news through the state machine
+  (`progress.py`), which ignores anything it has already applied.
 
 Importing this module registers the workflow with DBOS; it doesn't connect to anything.
 """
 
+import logging
 from uuid import UUID
 
 from dbos import DBOS
 
 from app.db import get_sessionmaker
-from app.payouts.attempts import (
-    FinalOutcome,
-    OpenAttempt,
-    finish_attempt,
-    open_attempt,
-    record_acceptance,
-)
+from app.payouts.attempts import OpenAttempt, open_attempt, record_acceptance
+from app.payouts.outcomes import classify
+from app.payouts.progress import apply_provider_outcome, send_to_manual_review
+from app.payouts.states import WAITING_STATES
 from app.payouts.tables import Payout
 from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import (
     AccountDetails,
     CreatePayoutRequest,
     PayoutDetails,
-    ProviderStatus,
     Recipient,
 )
 from app.settings import get_settings
 
 PAYOUT_QUEUE = "payouts"
 WORKFLOW_NAME = "pay_payout"
+EVENT_WORKFLOW_NAME = "apply_provider_event"
 # The webhook sends a message on this topic to wake a waiting workflow early.
 PROVIDER_EVENT_TOPIC = "provider-event"
 # Provider calls are retried a few times for network blips. Safe because of the
@@ -44,12 +44,12 @@ PROVIDER_EVENT_TOPIC = "provider-event"
 PROVIDER_CALL_ATTEMPTS = 3
 
 
-class PayoutStillPendingError(RuntimeError):
-    def __init__(self, provider_payout_id: str, polls: int) -> None:
-        super().__init__(
-            f"Provider payout {provider_payout_id} had no final status after {polls} polls: "
-            "look it up at the provider before doing anything else (runbook, stuck payout)."
-        )
+logger = logging.getLogger(__name__)
+
+
+def workflow_id_for(payout_id: UUID) -> str:
+    """One workflow id per payout, so queueing the same payout twice runs it once."""
+    return f"payout-{payout_id}"
 
 
 def build_payout_request(payout: Payout, reference_id: str) -> CreatePayoutRequest:
@@ -101,35 +101,34 @@ def _send_unless_known(attempt: OpenAttempt) -> str:
 
 
 @DBOS.step(retries_allowed=True, max_attempts=PROVIDER_CALL_ATTEMPTS)
-def read_provider_status_step(provider_payout_id: str) -> ProviderStatus:
+def check_attempt_step(
+    payout_id: str, attempt_number: int, reference_id: str, provider_payout_id: str
+) -> str:
+    """Read the attempt's payout at the provider and apply it. Returns the payout's status.
+
+    The status always comes from the provider, never from a webhook's body, so a forged
+    or stale webhook can't settle a payout.
+    """
     client = XenditClient(get_settings())
     try:
-        return client.get_payout(provider_payout_id).status
+        provider_payout = client.get_payout(provider_payout_id)
     finally:
         client.close()
-
-
-def wait_for_outcome(provider_payout_id: str) -> FinalOutcome:
-    """Read the provider's status until it is final.
-
-    Between reads the workflow waits for a webhook's wake-up message, or for the poll
-    interval, whichever comes first. The webhook only says "look now": the status is
-    always read from the provider itself, so a forged or stale webhook can't settle a
-    payout. Both the message and the wait survive a restart.
-    """
-    settings = get_settings()
-    for _ in range(settings.payout_max_polls):
-        status = read_provider_status_step(provider_payout_id)
-        if status == "SUCCEEDED" or status == "FAILED":
-            return status
-        DBOS.recv(PROVIDER_EVENT_TOPIC, timeout_seconds=settings.payout_poll_interval_seconds)
-    raise PayoutStillPendingError(provider_payout_id, settings.payout_max_polls)
+    with get_sessionmaker().begin() as session:
+        if provider_payout.reference_id != reference_id:
+            # Not this attempt's payout (a misrouted or forged webhook): change nothing.
+            logger.warning("Payout %s is not attempt %s", provider_payout_id, reference_id)
+            return session.get_one(Payout, UUID(payout_id)).status
+        outcome = classify(provider_payout.status, provider_payout.failure_code)
+        return apply_provider_outcome(
+            session, UUID(payout_id), attempt_number, outcome, get_settings().payout_max_attempts
+        )
 
 
 @DBOS.step()
-def finish_attempt_step(payout_id: str, attempt_number: int, outcome: FinalOutcome) -> str:
+def manual_review_step(payout_id: str, reason: str) -> str:
     with get_sessionmaker().begin() as session:
-        return finish_attempt(session, UUID(payout_id), attempt_number, outcome)
+        return send_to_manual_review(session, UUID(payout_id), reason)
 
 
 @DBOS.step()
@@ -138,13 +137,56 @@ def read_payout_status_step(payout_id: str) -> str:
         return session.get_one(Payout, UUID(payout_id)).status
 
 
-@DBOS.workflow(name=WORKFLOW_NAME)
-def pay_payout(payout_id: str) -> str:
-    """Pay one approved payout. Returns the payout's status when the workflow ends."""
+def wait_for_outcome(attempt: OpenAttempt, provider_payout_id: str) -> str:
+    """Check the attempt until the payout leaves submitted/in_flight; returns its status.
+
+    Between checks the workflow waits for a webhook's wake-up message or the poll
+    interval, whichever comes first; the interval doubles up to a cap. A payout still
+    waiting after `payout_max_wait_seconds` goes to manual_review. Both the message and
+    the wait survive a restart.
+    """
+    settings = get_settings()
+    interval = settings.payout_poll_interval_seconds
+    waited = 0.0
+    while True:
+        status = check_attempt_step(
+            str(attempt.payout_id),
+            attempt.attempt_number,
+            attempt.reference_id,
+            provider_payout_id,
+        )
+        if status not in WAITING_STATES:
+            return status
+        if waited >= settings.payout_max_wait_seconds:
+            reason = f"no final status from the provider after {waited:.0f} seconds"
+            return manual_review_step(str(attempt.payout_id), reason)
+        DBOS.recv(PROVIDER_EVENT_TOPIC, timeout_seconds=interval)
+        waited += interval
+        interval = min(interval * 2, settings.payout_max_poll_interval_seconds)
+
+
+def pay_one_attempt(payout_id: str) -> str:
+    """Open (or resume) an attempt, send it and wait for its result. Returns the status."""
     attempt = open_attempt_step(payout_id)
     if attempt is None:
-        # Already paid, failed or not approved: nothing to send.
+        # Already finished, or not approved: nothing to send.
         return read_payout_status_step(payout_id)
     provider_payout_id = submit_attempt_step(attempt)
-    outcome = wait_for_outcome(provider_payout_id)
-    return finish_attempt_step(payout_id, attempt.attempt_number, outcome)
+    return wait_for_outcome(attempt, provider_payout_id)
+
+
+@DBOS.workflow(name=WORKFLOW_NAME)
+def pay_payout(payout_id: str) -> str:
+    """Pay one approved payout. Returns the payout's status when the workflow ends.
+
+    "approved" after an attempt means it failed with a code worth retrying, so the
+    workflow waits (Xendit says 1-3 hours) and opens the next attempt.
+    """
+    settings = get_settings()
+    status = pay_one_attempt(payout_id)
+    for _ in range(settings.payout_max_attempts - 1):
+        if status != "approved":
+            break
+        DBOS.sleep(settings.payout_retry_delay_seconds)
+        status = pay_one_attempt(payout_id)
+    return status

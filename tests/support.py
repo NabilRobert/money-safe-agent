@@ -1,26 +1,36 @@
-"""Helpers the tests share: a synthetic approved payout, and reading the ledger back.
+"""Helpers the tests share: a synthetic approved payout, the fake bank's scenarios, and
+reading the ledger back.
 
 All data is made up: "CONTOH" (example) names and account numbers no bank issues.
 """
 
+import time
+import uuid
 from uuid import UUID
 
+import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ledger.tables import EntryLine, JournalEntry
 from app.payouts.hand_entry import HandEnteredPayout, insert_approved_payout
+from app.payouts.tables import Payout
 
 # The worked example in 02, §2: Rp11.100.000 invoiced, Rp200.000 PPh 23 withheld.
 EXAMPLE_AMOUNT = 10_900_000
+EXAMPLE_ACCOUNT_NUMBER = "0000123456"
+EXAMPLE_HOLDER_NAME = "CV CONTOH SINAR ABADI"
+ACCOUNT_NUMBER_DIGITS = 10
 
 
-def example_payout(amount: int = EXAMPLE_AMOUNT) -> HandEnteredPayout:
+def example_payout(
+    amount: int = EXAMPLE_AMOUNT, account_number: str = EXAMPLE_ACCOUNT_NUMBER
+) -> HandEnteredPayout:
     return HandEnteredPayout(
         supplier_name="CV Contoh Sinar Abadi",
         bank_bic="CENAIDJA",
-        account_number="0000123456",
-        account_holder_name="CV CONTOH SINAR ABADI",
+        account_number=account_number,
+        account_holder_name=EXAMPLE_HOLDER_NAME,
         amount=amount,
         description="CONTOH INV-001",
         drafted_by="sari",
@@ -28,10 +38,66 @@ def example_payout(amount: int = EXAMPLE_AMOUNT) -> HandEnteredPayout:
     )
 
 
-def add_approved_payout(session: Session, amount: int = EXAMPLE_AMOUNT) -> UUID:
-    payout_id = insert_approved_payout(session, example_payout(amount))
+def add_approved_payout(
+    session: Session, amount: int = EXAMPLE_AMOUNT, account_number: str = EXAMPLE_ACCOUNT_NUMBER
+) -> UUID:
+    payout_id = insert_approved_payout(session, example_payout(amount, account_number))
     session.commit()
     return payout_id
+
+
+def payout_body(
+    reference_id: str,
+    amount: int = EXAMPLE_AMOUNT,
+    account_number: str = EXAMPLE_ACCOUNT_NUMBER,
+    holder_name: str = EXAMPLE_HOLDER_NAME,
+) -> dict[str, object]:
+    """A `POST /v3/payouts` body, for talking to the fake bank directly."""
+    return {
+        "reference_id": reference_id,
+        "recipient": {
+            "business_name": "CV Contoh Sinar Abadi",
+            "account_details": {
+                "account_holder_name": holder_name,
+                "account_number": account_number,
+                "routing_value_1": "CENAIDJA",
+            },
+        },
+        "payout_details": {"destination_amount": amount},
+        "description": "CONTOH INV-001",
+    }
+
+
+def new_account_number() -> str:
+    """A fresh made-up account, so each test's fake-bank scenario is its own."""
+    return str(uuid.uuid4().int)[:ACCOUNT_NUMBER_DIGITS]
+
+
+def set_up_account(
+    fakebank_url: str,
+    account_number: str,
+    scenarios: list[dict[str, str]],
+    holder_name: str | None = None,
+) -> None:
+    """Tell the fake bank how payouts to this account behave (fakebank/scenarios.py)."""
+    response = httpx.put(
+        f"{fakebank_url}/control/accounts/{account_number}",
+        json={"holder_name": holder_name, "scenarios": scenarios},
+    )
+    response.raise_for_status()
+
+
+def wait_for_status(session: Session, payout_id: UUID, wanted: str, seconds: float) -> str:
+    """Poll the payout's status until it is `wanted` or time runs out; returns the last seen."""
+    deadline = time.monotonic() + seconds
+    status = ""
+    while time.monotonic() < deadline:
+        session.expire_all()
+        status = session.get_one(Payout, payout_id).status
+        if status == wanted:
+            break
+        time.sleep(0.1)
+    return status
 
 
 def account_balances(session: Session, payout_id: UUID) -> dict[str, int]:

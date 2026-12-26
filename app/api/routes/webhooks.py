@@ -1,7 +1,7 @@
-"""The provider's webhook: verify, store, reply at once, wake the workflow afterwards.
+"""The provider's webhook: verify, store, reply at once, queue the work afterwards.
 
-The work in the request is one insert. Waking the workflow runs after the response is
-sent, and the payout itself only changes inside the workflow.
+The work in the request is one insert. Queueing the provider-event workflow runs after
+the response is sent, and the payout itself only changes inside a workflow.
 """
 
 from typing import Annotated
@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from app.api.dependencies import SessionDependency
 from app.api.problems import ProblemError
-from app.payouts.dbos_client import wake_payout_workflow
+from app.payouts.dbos_client import enqueue_provider_event
 from app.providers.webhooks import is_valid_callback_token, store_event
 from app.providers.xendit_schemas import PayoutWebhookEvent
 from app.settings import get_settings
@@ -40,8 +40,8 @@ def receive_payout_event(
         raise ProblemError(
             400, "Unreadable event", "The body isn't a v3 payout webhook event."
         ) from error
-    payout_id = store_event(session, event, raw_body.decode())
+    event_id = store_event(session, event, raw_body.decode())
     session.commit()
-    if payout_id is not None:
-        background.add_task(wake_payout_workflow, payout_id)
+    if event_id is not None:
+        background.add_task(enqueue_provider_event, event_id)
     return {"status": "received"}

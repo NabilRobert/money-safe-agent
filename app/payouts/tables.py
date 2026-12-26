@@ -26,8 +26,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 
-# Every state in the payout state diagram (03). Slice 1 moves payouts through
-# approved -> submitted -> succeeded or failed; slice 2 adds the rest.
+# Every state in the payout state diagram (03). `app/payouts/states.py` lists the moves
+# between them.
 PayoutStatus = Literal[
     "drafted",
     "flagged",
@@ -41,7 +41,7 @@ PayoutStatus = Literal[
     "manual_review",
 ]
 
-AttemptStatus = Literal["open", "succeeded", "failed"]
+AttemptStatus = Literal["open", "succeeded", "failed", "reversed"]
 
 
 class Payout(Base):
@@ -70,6 +70,8 @@ class Payout(Base):
     drafted_by: Mapped[str] = mapped_column(Text)
     # None while the payout waits for a checker.
     approved_by: Mapped[str | None] = mapped_column(Text)
+    # Why the payout is in manual_review; None when it never went there.
+    review_reason: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -78,7 +80,9 @@ class PayoutAttempt(Base):
     __tablename__ = "payout_attempts"
     __table_args__ = (
         CheckConstraint("attempt_number >= 1", name="attempts_count_from_one"),
-        CheckConstraint("status IN ('open', 'succeeded', 'failed')", name="known_status"),
+        CheckConstraint(
+            "status IN ('open', 'succeeded', 'failed', 'reversed')", name="known_status"
+        ),
         Index(
             "one_open_attempt_per_payout",
             "payout_id",

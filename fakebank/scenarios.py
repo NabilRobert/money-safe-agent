@@ -1,0 +1,89 @@
+"""How the fake bank should misbehave, chosen per destination account.
+
+A test (or the crash demo) sets up an account through the internal control endpoint
+(`PUT /control/accounts/{account_number}`, docs/api.md) before paying it. Each new
+payout to that account takes the next scenario in the list, and the last one repeats,
+so "fail with TEMPORARY_TRANSFER_ERROR, then succeed" is two entries. A payout keeps its
+scenario for every retry of the same `reference_id`. An account never set up behaves
+like a healthy bank.
+"""
+
+import threading
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.providers.xendit_schemas import CreatePayoutRequest
+
+# What goes wrong when the payout is created, on the first request for a reference only.
+# timeout_after_accept: accepted, but the reply comes after the client gave up.
+# server_error: a 500, with nothing accepted.
+AcceptFault = Literal["none", "timeout_after_accept", "server_error"]
+# How the webhooks for the payout's status changes are delivered.
+WebhookDelivery = Literal["on_time", "late", "duplicate", "out_of_order"]
+
+
+class Scenario(BaseModel):
+    # The payout's last status. A plain string, so a test can send one Xendit doesn't
+    # have; REVERSED means SUCCEEDED first, then REVERSED.
+    final_status: str = "SUCCEEDED"
+    failure_code: str | None = None  # Set with final_status FAILED; None otherwise.
+    accept_fault: AcceptFault = "none"
+    webhooks: WebhookDelivery = "on_time"
+
+
+class AccountSetup(BaseModel):
+    # The account holder's name as the bank knows it. A payout naming someone else fails
+    # with ACCOUNT_NAME_MISMATCH. None: any name is accepted.
+    holder_name: str | None = None
+    scenarios: list[Scenario] = Field(default_factory=lambda: [Scenario()], min_length=1)
+
+
+def is_same_name(known: str, given: str) -> bool:
+    """Bank name checks ignore case and spacing."""
+    return " ".join(known.split()).casefold() == " ".join(given.split()).casefold()
+
+
+class ScenarioBook:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._accounts: dict[str, AccountSetup] = {}
+        self._payouts_taken: dict[str, int] = {}  # Per account number.
+        self._by_reference: dict[str, Scenario] = {}
+        self._faulted_references: set[str] = set()
+
+    def set_account(self, account_number: str, setup: AccountSetup) -> None:
+        with self._lock:
+            self._accounts[account_number] = setup
+            self._payouts_taken[account_number] = 0
+
+    def scenario_for(self, request: CreatePayoutRequest) -> Scenario:
+        """The request's scenario, the same one every time its reference comes back."""
+        with self._lock:
+            known = self._by_reference.get(request.reference_id)
+            if known is not None:
+                return known
+            scenario = self._take_next(request)
+            self._by_reference[request.reference_id] = scenario
+            return scenario
+
+    def take_accept_fault(self, reference_id: str, scenario: Scenario) -> AcceptFault:
+        """The scenario's accept fault the first time a reference is sent, then "none"."""
+        with self._lock:
+            if reference_id in self._faulted_references:
+                return "none"
+            self._faulted_references.add(reference_id)
+            return scenario.accept_fault
+
+    def _take_next(self, request: CreatePayoutRequest) -> Scenario:
+        details = request.recipient.account_details
+        setup = self._accounts.get(details.account_number, AccountSetup())
+        taken = self._payouts_taken.get(details.account_number, 0)
+        self._payouts_taken[details.account_number] = taken + 1
+        scenario = setup.scenarios[min(taken, len(setup.scenarios) - 1)]
+        known_name = setup.holder_name
+        if known_name is not None and not is_same_name(known_name, details.account_holder_name):
+            return scenario.model_copy(
+                update={"final_status": "FAILED", "failure_code": "ACCOUNT_NAME_MISMATCH"}
+            )
+        return scenario
