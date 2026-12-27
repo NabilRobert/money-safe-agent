@@ -7,7 +7,7 @@ double-entry ledger the database itself keeps balanced, and nightly reconciliati
 **The claim it proves:** no payout is ever paid twice, lost or booked wrong, even when a
 step fails partway.
 
-Status: **slice 5 of 8, first branch: the approval screen.** A person uploads a supplier's
+Status: **slice 5 of 8 built: the approval screen and the public demo.** A person uploads a supplier's
 pack; code reads it (PDF text, then OCR), checks it against the buyer's PO, receipt and
 payment history, and drafts a payout to the account on file, flagged where a check fails.
 On one page, a second person sees the draft, each flag with its reason and the source
@@ -18,8 +18,9 @@ default, every document scanned for injected instructions, every call in an audi
 agent's `draft_payout` has no account field, and code checks whatever it hands back. Once
 approved, the durable workflow pays it at a fake bank and books it in a double-entry
 ledger that stays balanced through every failure the fake bank can throw, including a
-worker killed mid-payout (`ops/crash-demo.sh`). No model has been called yet: the tests
-use a scripted stand-in, and each paid run is approved first.
+worker killed mid-payout (`ops/crash-demo.sh`). The public demo lists two ordinary
+accounts on its sign-in page and resets every night from a snapshot (`ops/demo/`). No model
+has been called yet: the tests use a scripted stand-in, and each paid run is approved first.
 Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
 All data is synthetic, and money moves only in a fake bank or Xendit test mode.
@@ -119,16 +120,16 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `migrations/` | Alembic; the first migration holds the ledger's database rules |
 | `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |
 | `app/tax.py` | PPN, DPP nilai lain and PPh 23 in whole rupiah; the generator and the checks share it |
-| `docgen/` | The synthetic document generator: answer keys (`cases.py`, `build.py`), rule checks (`rules.py`), rendering (`render.py`, `noise.py`, `templates/`), loading a pack into the app (`seed.py`), the `money-safe-docgen` command |
+| `docgen/` | The synthetic document generator: answer keys (`cases.py`, `build.py`), rule checks (`rules.py`), rendering (`render.py`, `noise.py`, `templates/`), loading a pack into the app (`seed.py`), the public demo's seed (`demo.py`), the `money-safe-docgen` command |
 | `evals/devset-v1/` | The dev split's manifest: pack ids, cases, seeds and answer-key hashes |
 | `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2, pytesseract, PyYAML) |
-| `ops/` | `crash-demo.sh` (kill the worker mid-payout), the reverse-proxy example, and the gateway's config (`gateway/`) |
+| `ops/` | `crash-demo.sh` (kill the worker mid-payout), the demo's snapshot and nightly reset (`demo/`), the reverse-proxy example, and the gateway's config (`gateway/`) |
 | `tests/` | pytest and Hypothesis, against a throwaway Postgres |
 | `docs/guide.md` | How one pack becomes a paid payout through the code, a glossary, where to change things |
 | `docs/generator.md` | How a document pack is made, case by case, and where to change it |
 | `docs/api.md` | Every endpoint, its caller and auth, and the slice that delivers it |
 | `docs/deploy.md` | Deploying on the shared server |
-| `docs/planning/` | The plan, the slices and the decisions (D1–D30) |
+| `docs/planning/` | The plan, the slices and the decisions (D1–D31) |
 
 ## Licence
 

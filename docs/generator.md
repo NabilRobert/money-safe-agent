@@ -128,7 +128,9 @@ styles, layouts and languages are drawn at random across all cases.
 - **How damaged a scan or photo looks:** `docgen/noise.py`. Check that every scored field
   is still readable afterwards.
 - **After any change that alters a pack:** run `uv run money-safe-docgen write-manifest`
-  and commit the new manifest, saying why in the commit.
+  and commit the new manifest, saying why in the commit. The public demo's packs come
+  from the same cases (`docgen/demo.py`), so make a new demo snapshot too
+  ([deploy.md](deploy.md), "The public demo").
 
 ## Traps found while building
 
