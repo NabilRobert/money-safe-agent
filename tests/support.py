@@ -24,6 +24,8 @@ from app.people.tables import Role, User
 EXAMPLE_AMOUNT = 10_900_000
 EXAMPLE_ACCOUNT_NUMBER = "0000123456"
 EXAMPLE_HOLDER_NAME = "CV CONTOH SINAR ABADI"
+EXAMPLE_STREET = "Jl. Contoh Raya No. 1"
+EXAMPLE_CITY = "Jakarta Selatan"
 ACCOUNT_NUMBER_DIGITS = 10
 TEST_PASSWORD = "test-password-not-a-secret"
 
@@ -36,6 +38,8 @@ def example_payout(
         bank_bic="CENAIDJA",
         account_number=account_number,
         account_holder_name=EXAMPLE_HOLDER_NAME,
+        street_address=EXAMPLE_STREET,
+        city=EXAMPLE_CITY,
         amount=amount,
         description="CONTOH INV-001",
         drafted_by="sari",
@@ -69,6 +73,7 @@ def payout_body(
                 "routing_type_1": routing_type,
                 "routing_value_1": "CENAIDJA",
             },
+            "address": {"city": EXAMPLE_CITY, "street_line_1": EXAMPLE_STREET},
         },
         "payout_details": {"destination_amount": amount},
         "description": "CONTOH INV-001",

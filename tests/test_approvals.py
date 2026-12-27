@@ -15,6 +15,7 @@ from app.people.tables import Role, User
 from app.refusal import Refusal
 from app.suppliers.bank_changes import NewAccount, approve_change, propose, record_call
 from app.suppliers.tables import Supplier
+from tests.support import EXAMPLE_CITY, EXAMPLE_STREET
 
 PHONE = "+62 21 5550 0100"
 NEW_ACCOUNT = NewAccount("BRI", "002", "BRINIDJA", "0099887766", "CV CONTOH")
@@ -54,6 +55,8 @@ def drafted_payout(session: Session, drafter: User, status: str = "drafted") -> 
         bank_bic="CENAIDJA",
         account_number="1234567890",
         account_holder_name="CV CONTOH",
+        street_address=EXAMPLE_STREET,
+        city=EXAMPLE_CITY,
     )
     session.add(supplier)
     session.flush()
@@ -62,6 +65,8 @@ def drafted_payout(session: Session, drafter: User, status: str = "drafted") -> 
         bank_bic=supplier.bank_bic,
         account_number=supplier.account_number,
         account_holder_name=supplier.account_holder_name,
+        street_address=supplier.street_address,
+        city=supplier.city,
         amount=1_000_000,
         description="Invoice INV-1",
         status=status,

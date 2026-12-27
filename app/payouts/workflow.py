@@ -28,6 +28,7 @@ from app.payouts.tables import Payout
 from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import (
     AccountDetails,
+    Address,
     CreatePayoutRequest,
     PayoutDetails,
     Recipient,
@@ -63,6 +64,7 @@ def build_payout_request(payout: Payout, reference_id: str) -> CreatePayoutReque
                 account_number=payout.account_number,
                 routing_value_1=payout.bank_bic,
             ),
+            address=Address(city=payout.city, street_line_1=payout.street_address),
         ),
         payout_details=PayoutDetails(destination_amount=payout.amount),
         description=payout.description,

@@ -96,6 +96,8 @@ def find_or_add_supplier(session: Session, pack: keys.Pack) -> Supplier:
         bank_bic=account.bank_bic,
         account_number=account.account_number,
         account_holder_name=account.holder_name,
+        street_address=party.street,
+        city=party.city,
     )
     session.add(supplier)
     session.flush()

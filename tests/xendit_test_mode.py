@@ -24,12 +24,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import (
     AccountDetails,
+    Address,
     CreatePayoutRequest,
     PayoutDetails,
     Recipient,
 )
 from app.providers.xendit_schemas import Payout as ProviderPayout
 from app.settings import Settings
+from tests.support import EXAMPLE_CITY, EXAMPLE_STREET
 
 XENDIT_BASE_URL = "https://api.xendit.co"
 TEST_KEY_PREFIX = "xnd_development_"
@@ -113,6 +115,7 @@ def payout_request(
                 account_number=account_number,
                 routing_value_1=BCA_BIC,
             ),
+            address=Address(city=EXAMPLE_CITY, street_line_1=EXAMPLE_STREET),
         ),
         payout_details=PayoutDetails(destination_amount=TEST_AMOUNT),
         description=description,

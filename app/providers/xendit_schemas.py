@@ -64,7 +64,11 @@ class AccountDetails(BaseModel):
 
 
 class Address(BaseModel):
+    # The schema marks no field required, but test mode refuses a payout without a city
+    # and a first street line (D32).
     country: Literal["ID"] = "ID"
+    city: str = Field(min_length=1, max_length=255)
+    street_line_1: str = Field(min_length=1, max_length=255)
 
 
 class Recipient(BaseModel):
@@ -72,7 +76,7 @@ class Recipient(BaseModel):
     relationship: str = "SUPPLIER"
     business_name: str
     account_details: AccountDetails
-    address: Address = Address()
+    address: Address
 
 
 class PayoutDetails(BaseModel):

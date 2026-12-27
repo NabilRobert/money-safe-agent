@@ -63,7 +63,7 @@ docker compose --profile agent up -d --build
 To see the payment side alone, enter a payout already approved and watch it get paid:
 
 ```bash
-docker compose run --rm worker money-safe create-payout --supplier-name "CV Contoh Sinar Abadi" --bank-bic CENAIDJA --account-number 0000123456 --account-holder-name "CV CONTOH SINAR ABADI" --amount 10900000 --description "CONTOH INV-001" --drafted-by sari --approved-by budi
+docker compose run --rm worker money-safe create-payout --supplier-name "CV Contoh Sinar Abadi" --bank-bic CENAIDJA --account-number 0000123456 --account-holder-name "CV CONTOH SINAR ABADI" --street-address "Jl. Contoh Raya No. 1" --city "Jakarta Selatan" --amount 10900000 --description "CONTOH INV-001" --drafted-by sari --approved-by budi
 ```
 
 ## Tests
