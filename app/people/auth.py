@@ -8,6 +8,7 @@ The standard library's scrypt is enough for two demo accounts; no new dependency
 import hashlib
 import hmac
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
@@ -16,21 +17,39 @@ from sqlalchemy.orm import Session
 from app.people.tables import Role, User, UserSession
 
 SESSION_LIFETIME: Final = timedelta(hours=12)
-# OWASP's scrypt minimum (N=2^17, r=8, p=1), about 0.1 s and 128 MB per check.
-SCRYPT_N: Final = 2**17
+# OWASP's scrypt setting with N=2^14, r=8, p=5: the same work as its N=2^17, p=1 minimum,
+# in 16 MiB per check instead of 128 MiB. The 128 MiB setting let two sign-ins at once
+# exceed the API container's 192 MiB limit (compose.yaml) and crash it, and the demo's
+# sign-in page is public (D25). OpenSSL runs the p lanes one after another, so memory
+# stays at 128 * r * N bytes.
+SCRYPT_N: Final = 2**14
 SCRYPT_R: Final = 8
-SCRYPT_P: Final = 1
-SCRYPT_MAX_MEMORY: Final = 256 * 1024 * 1024
+SCRYPT_P: Final = 5
+SCRYPT_MAX_MEMORY: Final = 32 * 1024 * 1024
+# Checks run only on this pool's threads, at most this many at a time. The API idles at
+# about 142 MiB of its 192 MiB (measured 2026-12-27), so two checks (32 MiB) fit. The pool,
+# not a semaphore, because glibc keeps a thread's freed 16 MiB in that thread's arena:
+# checks spread over FastAPI's 40 worker threads held up to 40 x 16 MiB, and ten sign-ins
+# at once pushed 100 MiB into swap. A check takes about 0.1 s, so the queue is short.
+PASSWORD_CHECKS_AT_ONCE: Final = 2
 SALT_BYTES: Final = 16
 TOKEN_BYTES: Final = 32
+
+password_check_pool = ThreadPoolExecutor(
+    max_workers=PASSWORD_CHECKS_AT_ONCE, thread_name_prefix="password-check"
+)
+
+
+def scrypt_digest(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(
+        password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, maxmem=SCRYPT_MAX_MEMORY
+    )
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:
     """ "scrypt$<salt hex>$<hash hex>": the parameters are the constants above."""
     salt = salt or secrets.token_bytes(SALT_BYTES)
-    digest = hashlib.scrypt(
-        password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, maxmem=SCRYPT_MAX_MEMORY
-    )
+    digest = password_check_pool.submit(scrypt_digest, password, salt).result()
     return f"scrypt${salt.hex()}${digest.hex()}"
 
 
