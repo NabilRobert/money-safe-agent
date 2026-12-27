@@ -47,6 +47,10 @@ FINAL_CODES: Final[frozenset[FailureCode]] = frozenset(
     }
 )
 
+# Sanctions screening stopped the payout, at the sender's side or the recipient's. Xendit
+# doesn't describe these codes; a retry can't clear them, and a person must find out why.
+SCREENING_CODES: Final[frozenset[FailureCode]] = frozenset({"SLS_SENDER", "SLS_RECIPIENT"})
+
 
 @dataclass(frozen=True)
 class ProviderOutcome:
@@ -71,4 +75,7 @@ def _classify_failure(failure_code: str | None) -> ProviderOutcome:
         return ProviderOutcome("failed", is_retryable=True)
     if failure_code in FINAL_CODES:
         return ProviderOutcome("failed")
+    if failure_code in SCREENING_CODES:
+        reason = f"sanctions screening stopped it ({failure_code}): check at the provider"
+        return ProviderOutcome("manual_review", review_reason=reason)
     return ProviderOutcome("manual_review", review_reason=f"unknown failure code {failure_code}")
