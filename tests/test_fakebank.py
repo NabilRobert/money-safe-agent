@@ -5,6 +5,7 @@ import time
 
 from fastapi.testclient import TestClient
 
+from app.providers.xendit_schemas import TransactionList
 from fakebank.app import FakeBankSettings, create_app
 from tests.support import payout_body
 
@@ -50,3 +51,15 @@ def test_routing_type_xendit_does_not_have_is_refused() -> None:
     bank = TestClient(create_app(FakeBankSettings(settle_after_seconds=0)))
     body = payout_body(REFERENCE_ID, routing_type="SWIFT_BIC")
     assert bank.post("/v3/payouts", json=body).status_code == 422
+
+
+def test_settled_payout_is_still_found_by_reference_id() -> None:
+    """Test mode reports a settled payout's transaction as SUCCESSFUL, a status Xendit's
+    docs don't list; the lookup before a retry must still read it."""
+    bank = TestClient(create_app(FakeBankSettings(settle_after_seconds=0)))
+    created = bank.post("/v3/payouts", json=PAYOUT_BODY).json()
+    found = bank.get("/transactions", params={"reference_id": REFERENCE_ID})
+    transactions = TransactionList.model_validate_json(found.content).data
+    assert [(t.product_id, t.status) for t in transactions] == [
+        (created["payout_id"], "SUCCESSFUL")
+    ]

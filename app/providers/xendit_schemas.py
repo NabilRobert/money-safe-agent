@@ -117,7 +117,10 @@ class Transaction(BaseModel):
     id: str  # "txn_" followed by a UUID.
     product_id: str
     reference_id: str
-    status: Literal["PENDING", "SUCCESS", "FAILED", "VOIDED", "REVERSED"]
+    # The docs list PENDING, SUCCESS, FAILED, VOIDED and REVERSED, but test mode reports a
+    # settled payout as SUCCESSFUL (D32). A plain string, so a value the docs don't list
+    # can't stop the submit step's lookup from parsing.
+    status: str
     amount: int
 
 
