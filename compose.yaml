@@ -1,6 +1,8 @@
 # The whole stack: Postgres, the migration job, the API, the worker and the fake bank.
 #   cp .env.example .env   # then set POSTGRES_PASSWORD and PROVIDER_CALLBACK_TOKEN
 #   docker compose up -d --build
+# The agent's tools server and its gateway are a profile of their own (ops/gateway/):
+#   docker compose --profile agent up -d --build
 # Only the API (with the provider webhook) is published, on APP_PUBLISH (loopback by default). On the shared server
 # the existing reverse proxy forwards HTTPS to it (docs/deploy.md). The fake bank, and its /control route, stay on the
 # compose network.
@@ -17,6 +19,12 @@ x-app: &app
     PAYOUT_POLL_INTERVAL_SECONDS: ${PAYOUT_POLL_INTERVAL_SECONDS:-10}
     # Bump only when the workflows' steps change, after draining (docs/deploy.md).
     WORKFLOW_VERSION: ${WORKFLOW_VERSION:-1}
+    # The agent, off unless all three are set (settings.agent_enabled). The API runs it
+    # after drafting, for the documents code couldn't read.
+    GATEWAY_URL: ${GATEWAY_URL:-}
+    GATEWAY_KEY: ${GATEWAY_KEY:-}
+    MODEL_BASE_URL: ${MODEL_BASE_URL:-}
+    MODEL_API_KEY: ${MODEL_API_KEY:-}
   restart: unless-stopped
 
 services:
@@ -79,5 +87,59 @@ services:
       FAKEBANK_CALLBACK_TOKEN: ${PROVIDER_CALLBACK_TOKEN:?set PROVIDER_CALLBACK_TOKEN in .env}
     mem_limit: 128m
 
+  # The agent's six tools (D10). No published port, and it answers only TOOLS_KEY, which
+  # only the gateway holds, so every call goes through the gateway's checks.
+  tools:
+    <<: *app
+    profiles: [agent]
+    command: ["money-safe", "tools", "--host", "0.0.0.0", "--port", "8200"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://money_safe:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/money_safe
+      PROVIDER_SECRET_KEY: ${PROVIDER_SECRET_KEY:-xnd_development_fakebank}
+      # Empty stops the tools server at start (app/tools/http.py), so it never runs open.
+      TOOLS_KEY: ${TOOLS_KEY:-}
+      TOOLS_ALLOWED_HOSTS: '["tools:*"]'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8200/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    mem_limit: 192m
+
+  # mcp-security-gateway, built from the pinned commit (the tests run the same one). Rules
+  # only; hardened as in the gateway's own compose file. Its config holds the agent key's
+  # hash, so it is git-ignored: copy ops/gateway/gateway.example.yaml to gateway.yaml.
+  gateway:
+    profiles: [agent]
+    build:
+      context: https://github.com/NabilRobert/mcp-security-gateway.git#642e16fa1c7d6da330aaaa601f5c53ae44eb1115
+    image: mcp-gateway:642e16f
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m"]
+    environment:
+      # Empty stops the gateway at start (exit 2: its upstream key is missing).
+      MONEY_SAFE_TOOLS_KEY: ${TOOLS_KEY:-}
+    secrets: [mcp_gateway_config]
+    volumes:
+      - ./app/checks/instruction_rules.yaml:/etc/money-safe/instruction_rules.yaml:ro
+      - gateway-audit:/var/log/mcp-gateway
+    depends_on:
+      tools:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 160m
+    memswap_limit: 160m
+
+secrets:
+  mcp_gateway_config:
+    file: ./ops/gateway/gateway.yaml
+
 volumes:
   pgdata:
+  # The gateway's hash-chained audit log; check it with `mcp-gateway verify-log`.
+  gateway-audit:

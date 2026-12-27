@@ -1,0 +1,51 @@
+# mcp-security-gateway (pinned at 642e16f) in front of the agent's tools (D10).
+#   cp ops/gateway/gateway.example.yaml ops/gateway/gateway.yaml   # git-ignored
+#   docker compose --profile agent build gateway
+#   docker compose run --rm --no-deps gateway mcp-gateway hash-key   # key once, and its hash
+# Put the hash below (quoted) and the key in .env as GATEWAY_KEY; TOOLS_KEY is the tools
+# server's own key, which only the gateway holds. tests/test_gateway.py runs this file.
+upstreams:
+  ap-tools:
+    transport: http
+    url: http://tools:8200/mcp
+    auth_env: MONEY_SAFE_TOOLS_KEY   # The tools server's key; the agent never sees it.
+
+callers:
+  drafting-agent:
+    key_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    policy: drafting
+    # One pack takes a handful of calls; this bounds a model stuck in a loop.
+    rate_limit: "60/minute; 2000/day"
+
+policies:
+  drafting:
+    # Deny by default: only these six tools exist for the agent, with no approve tool.
+    # A flagged document is fenced as untrusted and logged, not withheld (D29): blocking it
+    # would also withhold the honest invoice, and the injected line has nowhere to go,
+    # since draft_payout takes no account and code checks the draft (D26).
+    on_suspicious: annotate
+    allow_unscanned_content: false
+    routes:
+      ap-tools:
+        tools:
+          read_document: {}
+          get_supplier: {}
+          find_purchase_order: {}
+          find_delivery_note: {}
+          list_paid_invoices: {}
+          draft_payout: {}
+
+detector:
+  rules: true
+  # The same file as the instruction check (app/checks/instruction_rules.yaml), mounted
+  # read-only by compose.yaml, so the gateway's audit log and the payout's flag agree.
+  extra_rules: /etc/money-safe/instruction_rules.yaml
+  # Rules only: the classifier is a 739 MB download and too heavy for the shared server.
+  model: null
+
+audit:
+  path: /var/log/mcp-gateway/audit.jsonl
+  fsync: true
+
+# The app calls the gateway by its compose service name.
+allowed_hosts: ["gateway:*"]
