@@ -109,5 +109,12 @@ def test_v1_routes_need_a_signed_in_user() -> None:
     assert "POST /v1/sessions" in response.json()["detail"]
 
 
+def test_an_unknown_or_expired_token_is_refused() -> None:
+    client = TestClient(api, headers={"Authorization": "Bearer made-up-token"})
+    response = client.get(f"/v1/payouts/{uuid4()}")
+    assert response.status_code == 401
+    assert response.json()["title"] == "Session expired"
+
+
 def test_readyz_checks_the_database() -> None:
     assert TestClient(api).get("/readyz").json() == {"status": "ready"}
