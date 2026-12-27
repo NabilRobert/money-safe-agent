@@ -1,5 +1,15 @@
 # One image for every service: the API, the worker, the fake bank and the migration job.
 # Base images are pinned by digest; the tag beside each is for reading.
+
+# The approval screen (web/), built here so the image needs no Node at run time. The API
+# serves web/dist at / (app/api/screen.py).
+FROM node:24.15.0-alpine@sha256:d1b3b4da11eefd5941e7f0b9cf17783fc99d9c6fc34884a665f40a06dbdfc94f AS screen
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web ./
+RUN npm run build
+
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.1@sha256:4a1f3666816dafadd20ceb71eac9a7d56d7ef30279f7d64048519ab901ada336 /uv /usr/local/bin/uv
@@ -23,5 +33,6 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
 COPY fakebank ./fakebank
+COPY --from=screen /web/dist ./web/dist
 RUN uv sync --locked --no-default-groups
 USER app

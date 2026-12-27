@@ -8,3 +8,5 @@
 docs
 tests
 local
+web/node_modules
+web/dist
