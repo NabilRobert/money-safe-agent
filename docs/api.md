@@ -1,7 +1,8 @@
 # API
 
 This describes the whole system, so later slices follow it. Each endpoint is marked with
-the slice that delivers it; **slices 1 and 2 are built**, the rest is the plan
+the slice that delivers it; **slices 1, 2 and 4 (its first branch) are built**, the rest
+is the plan
 ([03](planning/03-architecture-and-slices.md)). FastAPI serves the live OpenAPI docs at
 `/docs`.
 
@@ -14,13 +15,14 @@ does the paying, and the agent never calls this API.
 
 | Surface | Caller | Auth | Reachable from |
 |---|---|---|---|
-| Public API `/v1/...` | the approval screen (people) | sign-in session; roles `ap_staff` and `approver` (slice 4) | internet |
+| Public API `/v1/...` | the approval screen (people) | bearer session token from `POST /v1/sessions`; roles `ap_staff` and `approver` | internet |
 | Agent tools (MCP server) | the agent, through mcp-gateway | gateway token | internal network only |
 | Webhook `/webhooks/xendit/payouts` | Xendit or the fake bank | static `x-callback-token`, constant-time compare | internet |
 | Fake bank `/v3/...` | the payout workflow | test key | internal network only |
 
-In slice 1 the two read routes have no sign-in yet: they show synthetic data only, and
-sign-in arrives with the approval API in slice 4.
+Every `/v1` route needs `Authorization: Bearer <token>`, except `POST /v1/sessions`,
+which gives the token. Only the token's SHA-256 is stored (D28). A missing, unknown or
+expired token gets 401.
 
 ## Public API: state changes are records, never status edits
 
@@ -33,24 +35,25 @@ a client set `succeeded` directly.
 
 | Endpoint | What it does | Slice |
 |---|---|---|
-| `POST /v1/packs` | Upload a document pack; 202 with the pack id, reading starts in the background | 4 |
-| `GET /v1/packs/{id}` | Status, documents, the ladder step that read each one, model calls, cost | 4 |
-| `GET /v1/packs/{id}/documents/{doc_id}/file` | The document file | 4 |
+| `POST /v1/packs` | Upload a pack as multipart form data, one field per document kind: `invoice` (required), `faktur`, `purchase_order`, `delivery_note`, `credit_note`, `account_letter`. PDF, PNG or JPEG, judged by the bytes; up to 10 MB each. 202 with the pack; drafting runs after the response | **4** |
+| `GET /v1/packs/{id}` | Status (`received`, `drafted`, `needs_agent`, `unreadable`) and why, documents, the ladder step that read each one, model calls, the payout id. Cost comes with the agent | **4** |
+| `GET /v1/packs/{id}/documents/{doc_id}/file` | The document file, as a download | **4** |
 
 ### Payouts
 
 | Endpoint | What it does | Slice |
 |---|---|---|
-| `GET /v1/payouts?status=flagged` | The queue | 4 |
-| `GET /v1/payouts/{id}` | The payout, its attempts and ledger entries. Later: the draft, checks passed and failed with reasons, the trace id | **1** |
-| `POST /v1/payouts/{id}/flags/{flag_id}/resolutions` | Who cleared a flag, and their note | 4 |
-| `POST /v1/payouts/{id}/approvals` | Records who approved, when, and which draft version. 403 if the caller drafted it; 409 if it is flagged or its state changed. Takes `Idempotency-Key` | 4 |
-| `GET /v1/payouts/{id}/approvals` | The approval history | 4 |
-| `POST /v1/payouts/{id}/rejections` | Needs a reason | 4 |
-| `POST /v1/payouts/{id}/attempts` | A new attempt after a failure that needs a person; approver only (D22). Slice 2 retries TEMPORARY_TRANSFER_ERROR and INSUFFICIENT_BALANCE on its own; the route with sign-in comes in 4 | 4 |
-| `POST /v1/payouts/{id}/reviews` | A person's verdict from `manual_review`: succeeded, failed or retry, with the reason. Slice 2 builds the state and its moves (`app/payouts/states.py`), not the route | 4 |
+| `GET /v1/payouts?status=flagged` | The queue, oldest first | **4** |
+| `GET /v1/payouts/{id}` | The payout with its flags, attempts and ledger entries. Later: the trace id | **1**, 4 |
+| `POST /v1/payouts/{id}/flags/{flag_id}/resolutions` | `{"note": …}`: who cleared a flag, and why. Clearing the last one returns the payout to `drafted` as a new draft version | **4** |
+| `POST /v1/payouts/{id}/approvals` | `{"draft_version": n}`: records who approved, when, and which draft version, then queues the payout workflow. 403 if the caller isn't an approver or drafted it; 409 if it is flagged, the draft changed, or the supplier's account changed since the draft or within 24 hours. Takes `Idempotency-Key` | **4** |
+| `GET /v1/payouts/{id}/approvals` | The decision history: approvals and rejections | **4** |
+| `POST /v1/payouts/{id}/rejections` | `{"reason": …}`, required. An approver rejects a drafted payout; anyone in finance a flagged one | **4** |
+| `POST /v1/payouts/{id}/attempts` | A new attempt after a failure that needs a person; approver only (D22). Slice 2 retries TEMPORARY_TRANSFER_ERROR and INSUFFICIENT_BALANCE on its own | with the review screens (D28) |
+| `POST /v1/payouts/{id}/reviews` | A person's verdict from `manual_review`: succeeded, failed or retry, with the reason. Slice 2 builds the state and its moves (`app/payouts/states.py`), not the route | with the review screens (D28) |
 
-In slice 1 an approved payout is entered with the CLI (`money-safe create-payout`).
+A payout can still be entered by hand, already approved, with `money-safe
+create-payout`.
 
 `GET /v1/payouts/{id}` returns (`review_reason` says why a payout is in `manual_review`;
 null otherwise):
@@ -81,10 +84,10 @@ null otherwise):
 
 | Endpoint | What it does | Slice |
 |---|---|---|
-| `GET /v1/suppliers/{id}` | The supplier record | 4 |
-| `POST /v1/suppliers/{id}/bank-changes` | Propose a new bank account, with its source attached | 4 |
-| `POST /v1/bank-changes/{id}/callbacks` | The phone check, to the number already on file | 4 |
-| `POST /v1/bank-changes/{id}/approvals` | Must be a different person; starts the 24-hour hold | 4 |
+| `GET /v1/suppliers/{id}` | The supplier record | **4** |
+| `POST /v1/suppliers/{id}/bank-changes` | Propose a new bank account, with its source attached | **4** |
+| `POST /v1/bank-changes/{id}/callbacks` | `{"number_called": …, "note": …}`: the phone check. 409 unless the number is the one already on file | **4** |
+| `POST /v1/bank-changes/{id}/approvals` | An approver other than the proposer, after the call; writes the new account and starts the 24-hour hold | **4** |
 
 ### Ledger and reconciliation (read only)
 
@@ -101,7 +104,9 @@ null otherwise):
 |---|---|---|
 | `GET /healthz` | The process is up | **1** |
 | `GET /readyz` | It can reach Postgres; 503 if not | **1** |
-| `GET /v1/me` | Who is signed in, and their roles | 4 |
+| `POST /v1/sessions` | `{"username", "password"}` → `{"token", "expires_at"}`; 401 if either is wrong | **4** |
+| `DELETE /v1/sessions/current` | Sign out: the token stops working | **4** |
+| `GET /v1/me` | Who is signed in, and their role | **4** |
 
 ## Agent tools (MCP, never public), slice 4
 
@@ -194,6 +199,9 @@ transaction carries its `reference_id` is still unconfirmed (open question 9, sl
   check the id."}`. Code: `app/api/problems.py`.
 - **Versioned paths** under `/v1`; FastAPI generates the OpenAPI docs.
 - **Code layout:** thin route files in `app/api/routes/` (`payouts.py`, `ledger.py`,
-  `webhooks.py`, `health.py` now; `packs.py`, `suppliers.py`, `reconcile.py` later). Logic
-  lives in each area's service module (`app/payouts/service.py`, `app/ledger/service.py`,
-  `app/providers/webhooks.py`), so tests can call it without HTTP.
+  `webhooks.py`, `health.py`, `sessions.py`, `packs.py`, `suppliers.py` now;
+  `reconcile.py` later). Logic lives in each area's service module
+  (`app/payouts/service.py`, `app/payouts/approvals.py`, `app/packs/service.py`,
+  `app/suppliers/bank_changes.py`, …), so tests can call it without HTTP. A service
+  refuses a request by raising `app/refusal.py: Refusal`, which becomes a problem
+  response.

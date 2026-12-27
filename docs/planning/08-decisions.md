@@ -252,6 +252,48 @@ regulations.**
 - **Splits:** the dev split has 60 packs: 4 per case, plus one more for each safety case.
   The 280-pack test split is frozen with its own seed in the eval slice.
 
+**D28. Slice 4 in two branches; sign-in, uploads and reading as built.**
+- **Two branches:** `feat/drafts-checks-approval` (no AI: reading in code, checks,
+  drafting, sign-in, approval, bank changes) merges first; `feat/agent-tools-gateway`
+  (the MCP tools, the gateway and the agent) builds on it. The first is useful alone: a
+  clean text PDF goes from upload to paid with no model call.
+- **Sign-in:** a `users` table with scrypt hashes from Python's standard library, and
+  opaque bearer tokens stored only as their SHA-256, valid for 12 hours. Roles are
+  `ap_staff` and `approver`; `money-safe create-user` adds people.
+  - Rejected: JWTs (signing out still needs a server-side list, and there is one
+    server); argon2-cffi or passlib (a dependency for a handful of accounts); OAuth
+    (demo logins are seeded users, D17, D25).
+- **Uploads:** python-multipart, the parser FastAPI uses for file uploads. Each form field
+  is named for the document's kind, so nothing guesses which file is the invoice. The
+  type comes from the file's first bytes, not the client's Content-Type.
+  - Rejected: base64 files inside JSON (a third bigger, and no early size cut-off).
+- **Reading in code (D21), measured on the dev split:**
+  - pdfplumber read all 43 text-PDF invoices exactly, line items included.
+  - Tesseract with `--psm 6` (one block of text): of the 17 noisy invoices (scan, photo,
+    handwriting), page modes 3, 4 and 6 gave complete readings for 1, 3 and 5. Every
+    accepted reading was correct. The rest go to the agent.
+  - An OCR reading is accepted only if its lines, subtotal, PPN and total add up. Text
+    from a PDF is taken as printed: a wrong total there is the supplier's error, and the
+    checks flag it.
+- **Checks:** each flag's reason is a sentence the check writes from the values it
+  compared, never text from the document. The phrasings that flag an instruction
+  (`app/checks/accounts.py`) were written after seeing case 14, so how well they catch
+  new phrasings is unmeasured. Two things don't depend on wording: any account number
+  other than the one on file is flagged, and the account paid always comes from the
+  supplier record (D26). The gateway's scan of tool output, with rules written from other
+  phrasings, is the second layer (4b).
+- **Matching:** invoice lines pair with PO and receipt lines by description, ignoring
+  case and spacing, and quantities are summed per item. These documents carry no item
+  codes.
+- **Drafting runs after the upload's response,** in the API process. A crash between the
+  two leaves the pack `received`, which `GET /v1/packs/{id}` shows; it isn't retried
+  on its own yet. The agent branch moves the reading that needs a model into a workflow.
+- **Seeding:** `docgen/seed.py` loads only the buyer's records (supplier and account on
+  file, PO, receipt, payment history) from a pack's answer key. The documents go in as
+  files and are read like any upload, so a test can't pass by reading the key.
+- **Deferred:** `POST /v1/payouts/{id}/attempts` and `/reviews` move to the slice with
+  the review screens; slice 2's workflow already retries what it can on its own.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |
