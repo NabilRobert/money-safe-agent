@@ -7,9 +7,10 @@ Read from Xendit's API reference on 2026-12-26: `POST /v3/payouts` and
 payout webhook. Fields this project doesn't use are left out; Pydantic ignores
 extra fields, so real responses still parse.
 
-Unconfirmed until slice 6 runs against test mode: the `routing_type_1` for a domestic
-bank (open question 1), the `relationship` and `address` values, and whether a v3
-payout's transaction carries the payout's `reference_id` (the docs don't say).
+`tests/test_xendit_test_mode.py` checks these against test mode (slice 6, D32): SWIFT as
+the bank's routing type for a domestic bank (open question 1), the `relationship` and
+`address` values, whether `destination_amount` counts whole rupiah, and whether a v3
+payout's transaction carries the payout's `reference_id` (open question 9).
 """
 
 from typing import Literal
@@ -56,7 +57,9 @@ class AccountDetails(BaseModel):
     account_country: Literal["ID"] = "ID"
     account_holder_name: str = Field(max_length=255)
     account_number: str
-    routing_type_1: str = "SWIFT_BIC"
+    # Xendit's routing types are SWIFT, IBAN, SORT_CODE and others; a domestic bank is
+    # named by its BIC. There is no "SWIFT_BIC", which an earlier version of this file sent.
+    routing_type_1: Literal["SWIFT"] = "SWIFT"
     routing_value_1: str
 
 

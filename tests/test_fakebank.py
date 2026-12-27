@@ -42,3 +42,11 @@ def test_payout_is_found_by_reference_id() -> None:
     created = bank.post("/v3/payouts", json=PAYOUT_BODY).json()
     found = bank.get("/transactions", params={"reference_id": REFERENCE_ID})
     assert [t["product_id"] for t in found.json()["data"]] == [created["payout_id"]]
+
+
+def test_routing_type_xendit_does_not_have_is_refused() -> None:
+    """Xendit names a domestic bank by routing type SWIFT; "SWIFT_BIC" is not one of its
+    values, and the fake bank refuses it as real test mode would."""
+    bank = TestClient(create_app(FakeBankSettings(settle_after_seconds=0)))
+    body = payout_body(REFERENCE_ID, routing_type="SWIFT_BIC")
+    assert bank.post("/v3/payouts", json=body).status_code == 422

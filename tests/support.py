@@ -56,6 +56,7 @@ def payout_body(
     amount: int = EXAMPLE_AMOUNT,
     account_number: str = EXAMPLE_ACCOUNT_NUMBER,
     holder_name: str = EXAMPLE_HOLDER_NAME,
+    routing_type: str = "SWIFT",
 ) -> dict[str, object]:
     """A `POST /v3/payouts` body, for talking to the fake bank directly."""
     return {
@@ -65,6 +66,7 @@ def payout_body(
             "account_details": {
                 "account_holder_name": holder_name,
                 "account_number": account_number,
+                "routing_type_1": routing_type,
                 "routing_value_1": "CENAIDJA",
             },
         },
