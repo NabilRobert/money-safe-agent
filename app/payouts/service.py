@@ -45,6 +45,7 @@ class PayoutSummary(BaseModel):
     supplier_name: str
     amount: int  # Whole rupiah.
     invoice_number: str | None  # None for a payout entered by hand, with no invoice.
+    pack_id: UUID | None  # The pack it was drafted from; None for one entered by hand.
     status: str
     drafted_by: str
     draft_version: int
@@ -58,6 +59,7 @@ class PayoutView(BaseModel):
     withholding: int  # PPh 23 kept back from the invoice total.
     description: str
     invoice_number: str | None  # None for a payout entered by hand.
+    pack_id: UUID | None  # The pack it was drafted from; None for one entered by hand.
     draft_version: int
     status: str
     review_reason: str | None  # Why it is in manual_review; None if it never went there.
@@ -89,6 +91,7 @@ def read_payout(session: Session, payout_id: UUID) -> PayoutView | None:
         withholding=payout.withholding,
         description=payout.description,
         invoice_number=payout.invoice_number,
+        pack_id=payout.pack_id,
         draft_version=payout.draft_version,
         status=payout.status,
         review_reason=payout.review_reason,

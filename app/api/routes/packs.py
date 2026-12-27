@@ -13,6 +13,7 @@ from app.api.dependencies import SessionDependency
 from app.api.problems import ProblemError
 from app.api.signed_in import CurrentUser
 from app.packs.intake import MAX_FILE_BYTES, PackRefused, UploadedFile, media_type_of, store_pack
+from app.packs.pages import NoSuchPage, page_png
 from app.packs.service import PackView, document_of, draft_and_commit, read_pack
 from app.packs.tables import DocumentKind
 
@@ -82,3 +83,26 @@ def get_document_file(
         "X-Content-Type-Options": "nosniff",
     }
     return Response(document.content, media_type=document.media_type, headers=headers)
+
+
+@router.get("/{pack_id}/documents/{document_id}/pages/{page_number}")
+def get_document_page(
+    pack_id: UUID,
+    document_id: UUID,
+    page_number: int,
+    session: SessionDependency,
+    _user: CurrentUser,
+) -> Response:
+    """One page drawn as a PNG, for showing beside the draft (app/packs/pages.py)."""
+    document = document_of(session, pack_id, document_id)
+    if document is None:
+        raise ProblemError(404, "Document not found", f"Pack {pack_id} has no such document.")
+    try:
+        png = page_png(document.content, document.media_type, page_number)
+    except NoSuchPage as missing:
+        raise ProblemError(
+            404, "Page not found", f"{document.filename} has no page {page_number} to show."
+        ) from missing
+    # A pack's documents never change, so the browser may keep the page for its session.
+    headers = {"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"}
+    return Response(png, media_type="image/png", headers=headers)
