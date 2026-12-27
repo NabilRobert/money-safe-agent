@@ -7,14 +7,19 @@ double-entry ledger the database itself keeps balanced, and nightly reconciliati
 **The claim it proves:** no payout is ever paid twice, lost or booked wrong, even when a
 step fails partway.
 
-Status: **slice 4 of 8, first branch: packs in, drafted, approved, paid.** A person
-uploads a supplier's pack; code reads it (PDF text, then OCR), checks it against the
-buyer's PO, receipt and payment history, and drafts a payout to the account on file,
-flagged where a check fails. A second person approves it, and the durable workflow pays
-it at a fake bank and books it in a double-entry ledger that stays balanced through every
-failure the fake bank can throw, including a worker killed mid-payout
-(`ops/crash-demo.sh`). The agent, for documents code can't read, comes in the slice's
-second branch. Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
+Status: **slice 4 of 8: packs in, drafted (by code, or the agent where code can't read),
+approved, paid.** A person uploads a supplier's pack; code reads it (PDF text, then OCR),
+checks it against the buyer's PO, receipt and payment history, and drafts a payout to the
+account on file, flagged where a check fails. What code can't read goes to an AI agent
+that reaches the data only through six narrow tools behind
+[mcp-security-gateway](https://github.com/NabilRobert/mcp-security-gateway): deny by
+default, every document scanned for injected instructions, every call in an audit log. The
+agent's `draft_payout` has no account field, and code checks whatever it hands back. A
+second person approves, and the durable workflow pays it at a fake bank and books it in a
+double-entry ledger that stays balanced through every failure the fake bank can throw,
+including a worker killed mid-payout (`ops/crash-demo.sh`). No model has been called yet:
+the tests use a scripted stand-in, and each paid run is approved first.
+Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
 All data is synthetic, and money moves only in a fake bank or Xendit test mode.
 
@@ -44,6 +49,14 @@ slice adds a one-command seed for the stack. Open `/v1/payouts/<id>` to watch a 
 from `approved` to `succeeded`, with its two ledger entries. Stop with
 `docker compose down`. Every endpoint is in [docs/api.md](docs/api.md).
 
+The agent is off until it has a gateway and a model. To turn it on, copy
+`ops/gateway/gateway.example.yaml` to `ops/gateway/gateway.yaml` and follow its header,
+set `TOOLS_KEY`, `GATEWAY_KEY` and `MODEL_API_KEY` in `.env`, then:
+
+```bash
+docker compose --profile agent up -d --build
+```
+
 To see the payment side alone, enter a payout already approved and watch it get paid:
 
 ```bash
@@ -72,6 +85,9 @@ libpango-1.0-0 libpangoft2-1.0-0`. To build the 60 dev packs into `data/devset-v
 uv run --env-file docgen/macos.env money-safe-docgen generate
 ```
 
+The gateway tests start the real gateway, installed by `uvx` from its pinned commit; they
+skip if it can't start, unless `MONEY_SAFE_REQUIRE_GATEWAY=1` (as in CI).
+
 CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) and
 `alembic check` ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
@@ -80,28 +96,30 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | Folder | What it does |
 |---|---|
 | `app/packs/` | Taking a pack in (`intake.py`), finding the buyer's records (`records.py`), drafting the payout (`drafting.py`) |
+| `app/agent/` | The agent: which documents it reads (`runner.py`), the LangGraph graph (`graph.py`), the model call (`reader.py`), its client to the gateway (`tools_client.py`) |
+| `app/tools/` | The agent's six tools as an MCP server (`server.py`), their lookups and `draft_payout` (`lookups.py`, `drafting.py`), served for the gateway only (`http.py`) |
 | `app/reading/` | Reading documents in code: PDF text and OCR (`text.py`), the ladder (`ladder.py`), label patterns into fields |
-| `app/checks/` | The deterministic checks: amounts and tax, three-way match, duplicates, accounts and instructions |
+| `app/checks/` | The deterministic checks: amounts and tax, three-way match, duplicates, accounts and instructions (phrasings in `instruction_rules.yaml`, shared with the gateway) |
 | `app/parsing/` | The rupiah amount parser, copied from ava-finance-agent |
 | `app/payouts/` | Approval and flags (`approvals.py`), the payout workflows (`workflow.py`, `event_workflow.py`, DBOS), the state machine (`states.py`, `outcomes.py`, `progress.py`), attempts, hand entry |
 | `app/suppliers/`, `app/purchasing/`, `app/people/` | Supplier records and bank changes; POs, receipts and paid invoices; users and sign-in |
 | `app/ledger/` | The double-entry tables and `post_payout_entry` |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
 | `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)) |
-| `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `create-user`, `create-payout`, `pending-workflows` |
+| `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `tools`, `create-user`, `create-payout`, `pending-workflows` |
 | `migrations/` | Alembic; the first migration holds the ledger's database rules |
 | `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |
 | `app/tax.py` | PPN, DPP nilai lain and PPh 23 in whole rupiah; the generator and the checks share it |
 | `docgen/` | The synthetic document generator: answer keys (`cases.py`, `build.py`), rule checks (`rules.py`), rendering (`render.py`, `noise.py`, `templates/`), loading a pack into the app (`seed.py`), the `money-safe-docgen` command |
 | `evals/devset-v1/` | The dev split's manifest: pack ids, cases, seeds and answer-key hashes |
-| `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2, pytesseract) |
-| `ops/` | `crash-demo.sh` (kill the worker mid-payout) and the reverse-proxy example |
+| `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2, pytesseract, PyYAML) |
+| `ops/` | `crash-demo.sh` (kill the worker mid-payout), the reverse-proxy example, and the gateway's config (`gateway/`) |
 | `tests/` | pytest and Hypothesis, against a throwaway Postgres |
 | `docs/guide.md` | How one pack becomes a paid payout through the code, a glossary, where to change things |
 | `docs/generator.md` | How a document pack is made, case by case, and where to change it |
 | `docs/api.md` | Every endpoint, its caller and auth, and the slice that delivers it |
 | `docs/deploy.md` | Deploying on the shared server |
-| `docs/planning/` | The plan, the slices and the decisions (D1–D28) |
+| `docs/planning/` | The plan, the slices and the decisions (D1–D29) |
 
 ## Licence
 

@@ -299,11 +299,50 @@ regulations.**
 - **Deferred:** `POST /v1/payouts/{id}/attempts` and `/reviews` move to the slice with
   the review screens; slice 2's workflow already retries what it can on its own.
 
+**D29. The agent, its tools and the gateway, as built (slice 4b).**
+- **Tools server:** the official MCP SDK's `MCPServer` (mcp 2.4.1), Streamable HTTP, the
+  six tools of D10. Lookups go by NPWP or document number; no tool takes or returns a bank
+  account. `read_document` serves only packs not yet drafted. The server answers only
+  `TOOLS_KEY`, which only the gateway holds, so a call that skips the gateway is refused.
+  - Rejected: the SDK's OAuth support (one caller, the gateway, on an internal network).
+- **`draft_payout`** takes an invoice reading as `InvoiceDetails`, which has no account
+  field; code reads the accounts from the document text itself
+  (`with_accounts_from`). Readings refuse unknown keys. It can't replace a reading code
+  made, and account letters are read by code even on the agent's path. The readings then
+  go through the same `draft_pack` as code's own.
+- **Gateway:** mcp-security-gateway at `642e16f`, the first with `detector.extra_rules`, in
+  its own container built from that commit; the tests install the same commit with uvx
+  and run `ops/gateway/gateway.example.yaml`. One caller, deny by default, a rate limit,
+  rules only (the classifier is a 739 MB download, too heavy for the shared server).
+  - **A flagged document is fenced and logged, not blocked** (`on_suspicious: annotate`).
+    Blocking would also withhold the honest invoice; the injected line has nowhere to go
+    (no account field, D26), and code's instruction check flags the payout, so a person
+    sees it before approval. The audit log records the match either way.
+- **One rules file for both layers** (`app/checks/instruction_rules.yaml`), in the
+  gateway's format. This changes D28's plan of gateway rules "written from other
+  phrasings". Measured: the gateway's built-in rules, written from its own families, flag
+  none of case 14's three lines, and ours flag all three. A second hand-written list would
+  be a second unmeasured list. The built-in rules stay on as the other-phrasings layer;
+  held-out families are measured in slice 8.
+- **Agent:** LangGraph 1.3.6, three nodes (read documents, read fields, draft), and the
+  openai SDK 3.76.1 with structured outputs in the document kind's schema (D5). A step
+  that fails ends the run with a reason, and the pack waits for a person. Model calls are
+  counted on the pack. Run before code reads a pack, the agent reads every document: the
+  eval's forced-model mode (D21).
+  - **No model was called.** The tests use scripted readers, including one that obeys the
+    injected line. The budget module (D14) comes before the first paid run (D18).
+- **Still not durable:** the agent runs in the API process after drafting, as drafting
+  does (D28). D28 expected this branch to move it into a workflow; it is deferred, so a
+  crash mid-run leaves the pack `needs_agent` with no retry yet.
+- **Types:** LangGraph is a namespace package, so pyright ignores its `py.typed`, and some
+  of its generics are unfilled. `app/agent/graph.py` turns off those two rules for that
+  file only. PyYAML (MIT) is added to read the rules file; a small stub covers it.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |
 |---|---|---|---|
-| Tool security: auth, deny-by-default policy, injection detection, audit log | [mcp-security-gateway](https://github.com/NabilRobert/mcp-security-gateway) | separate container (service) in Compose, with a policy file allowing only the six tools | `origin/main` at `18cd6f9` |
+| Tool security: auth, deny-by-default policy, injection detection, audit log | [mcp-security-gateway](https://github.com/NabilRobert/mcp-security-gateway) | separate container in Compose (profile `agent`), policy allowing only the six tools, our rules as `extra_rules` | `642e16f` |
 | Eval runner and regression gate | [agent-eval-harness](https://github.com/NabilRobert/agent-eval-harness) | pinned git dev dependency; new suite in `evals/`; `agent-eval compare` in CI | `3db2af7` |
 | Trace conventions and viewer | [agent-observability](https://github.com/NabilRobert/agent-observability) | follow `docs/conventions.md`; run `viewer/compose.yaml` | `dba3961` |
 | Amount parser | [ava-finance-agent](https://github.com/NabilRobert/ava-finance-agent) (Yosan) | copied files with attribution (D11) | `e57dde8` |

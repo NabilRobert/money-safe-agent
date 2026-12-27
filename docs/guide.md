@@ -6,9 +6,9 @@ endpoint, its caller and auth, and the slice that brings it, is in [api.md](api.
 
 A person uploads a supplier's document pack. Code reads it, checks it against the
 buyer's own records and drafts a payout; a second person approves it; a durable workflow
-pays it and keeps the books. There is no AI yet: the agent, for the documents code can't
-read, comes in the slice's second branch (D28). The synthetic packs come from the
-generator, which has its own guide, [generator.md](generator.md).
+pays it and keeps the books. The AI agent reads only what code couldn't, through six narrow
+tools behind a security gateway, and code checks whatever it hands back (D29). The
+synthetic packs come from the generator, which has its own guide, [generator.md](generator.md).
 
 ## The flow of one pack, up to approval
 
@@ -47,7 +47,7 @@ sequenceDiagram
 
    The text becomes fields by label patterns, in Indonesian or English
    (`app/reading/invoice_reader.py`, `other_readers.py`). A document code can't read
-   fully leaves the pack `needs_agent`.
+   fully leaves the pack `needs_agent`, and goes to the agent (next section).
 4. **Look up the buyer's records** (`app/packs/records.py`): the supplier by an NPWP the
    invoice prints, else by its name; its PO and the receipt by number; the invoices
    already paid or drafted for it.
@@ -79,6 +79,59 @@ sequenceDiagram
 proposes it with its source, someone phones the supplier on the number already on file
 (`record_call` refuses any other number), and an approver other than the proposer
 approves it. That writes the account to the supplier and starts the 24-hour hold.
+
+## When code can't read a document: the agent
+
+```mermaid
+sequenceDiagram
+    participant API as API (runner)
+    participant Model as Model
+    participant GW as Gateway
+    participant Tools as Tools server
+    participant DB as Postgres
+    API->>DB: which documents have no stored reading?
+    API->>GW: read_document(id), with the agent's key
+    GW->>GW: key, allow-list, audit line
+    GW->>Tools: forwarded, with the tools' own key
+    Tools->>DB: document text (PDF text or OCR)
+    GW->>GW: scan the text; flagged: fence it, audit line
+    GW-->>API: the text
+    API->>Model: text, asking for the kind's schema (no account field)
+    Model-->>API: the fields
+    API->>GW: draft_payout(pack, readings)
+    GW->>Tools: forwarded
+    Tools->>DB: store readings (accounts read by code), draft_pack: checks, flags, payout
+```
+
+1. **Start.** After drafting stops at `needs_agent`, `app/packs/service.py:
+   draft_and_commit` runs `app/agent/runner.py: run_configured_agent` when the agent is
+   configured (`settings.agent_enabled`). Otherwise the pack waits for a person.
+2. **Pick the documents** (`runner.py: documents_to_read`): the pack's documents with no
+   stored reading (`app/packs/drafting.py: unread_documents`), of the kinds the agent
+   reads (invoice, faktur, credit note). Code read the rest already.
+3. **Run the graph** (`app/agent/graph.py`, LangGraph, D5): `read_documents`, then
+   `read_fields`, then `draft_payout`. A step that fails sets `stopped`, and the graph ends.
+4. **Read through the gateway** (`app/agent/tools_client.py: ApTools.read_document`).
+   The gateway (mcp-security-gateway, its own container; config in `ops/gateway/`)
+   checks the agent's key, allows only the six tools, and writes an audit line before
+   forwarding. The tools server (`app/tools/http.py`) answers only the gateway's own key;
+   `app/tools/lookups.py: text_of_document` returns the text, only while the pack waits
+   to be drafted. On the way back the gateway scans the text with its built-in rules and
+   ours (`app/checks/instruction_rules.yaml`). A flagged text is fenced as untrusted and
+   logged (`on_suspicious: annotate`).
+5. **Read the fields** (`app/agent/reader.py: OpenAIReader`): one model call per document,
+   with structured outputs in the kind's own schema. An invoice's is `InvoiceDetails`,
+   which has no account field (D26). Each call is counted on the pack (`model_calls`).
+6. **Draft** (`app/tools/drafting.py: draft_from_readings`, behind `draft_payout`). Code
+   refuses a reading for a document it already read, adds the accounts it reads from the
+   text itself (`app/reading/invoice_reader.py: with_accounts_from`), stores the readings
+   as step `agent`, and calls the same `draft_pack` as above: the same checks, flags and
+   account on file.
+7. **Record** (`runner.py: record_run`): the model calls, and, when the run stopped
+   early or couldn't run at all, the reason. The pack stays `needs_agent` for a person.
+
+Run on a pack before code has read it (still `received`), the agent reads every document.
+That is how the eval measures the model alone (D21).
 
 ## The flow of one payout
 
@@ -248,6 +301,16 @@ A database superuser can still switch triggers off; the app's login should never
 | Bearer token | The sign-in token sent as `Authorization: Bearer …`; stored only as its hash | `app/people/auth.py` |
 | Refusal | A request the business rules refuse; becomes a problem response | `app/refusal.py` |
 | Payout | One amount owed to one supplier, drafted, then approved | `app/payouts/tables.py: Payout` |
+| Agent | The model and the graph around it, for documents code couldn't read | `app/agent/` |
+| MCP | Model Context Protocol: how an agent calls tools on a server, here over HTTP | `app/tools/server.py` |
+| Tools server | The six tools the agent may call (D10); answers only the gateway | `app/tools/` |
+| Gateway | mcp-security-gateway, between the agent and the tools: keys, allow-list, scan, audit | `ops/gateway/`, `compose.yaml` |
+| Deny by default | A tool not listed in the caller's policy can't be called | `ops/gateway/gateway.example.yaml` |
+| Prompt injection | Text in a document that tries to give the model instructions | `instruction_rules.yaml` |
+| Fence (annotate) | The gateway wraps a flagged text in untrusted markers instead of withholding it | `on_suspicious: annotate` |
+| Audit log | The gateway's hash-chained record of every call and scan, written before forwarding | the `gateway-audit` volume |
+| Structured outputs | The model must answer in a given JSON schema, here the document kind's fields | `app/agent/reader.py` |
+| Scripted reader | A stand-in model for the tests, which never call a real one (D18) | `tests/agent_support.py` |
 | Attempt | One try at sending a payout to the provider; a retry after failure is a new attempt | `PayoutAttempt` |
 | `reference_id` | Our name for an attempt at the provider: `<payout id>-<attempt number>` | computed column on `payout_attempts` |
 | Idempotency key | A header telling the provider "this is the same request as before"; here it equals the `reference_id` | `XenditClient.create_payout` |
@@ -288,9 +351,20 @@ A database superuser can still switch triggers off; the app's login should never
 - **A check, or a flag's reason:** the check's module in `app/checks/`; a new flag code
   goes in `FlagCode` and `EVAL_FLAG` (`app/checks/flags.py`) and in `CHECKS`
   (`app/checks/run.py`). `tests/test_checks_cases.py` runs every case's answer key.
-- **The phrasings that flag an instruction:** `INSTRUCTION_PATTERNS` in
-  `app/checks/accounts.py`, with a test of a new phrasing and an ordinary line it must
-  not flag.
+- **The phrasings that flag an instruction:** `app/checks/instruction_rules.yaml`, read
+  by both the check and the gateway. Keep the gateway's format (`id` and `pattern` only,
+  ids starting `ap-`). Add a test of a new phrasing and an ordinary line it must not flag
+  (`tests/test_checks_rules.py`).
+- **A tool:** `app/tools/server.py`, a lookup in `app/tools/lookups.py`, its name in
+  `TOOL_NAMES`, and the policy in `ops/gateway/gateway.example.yaml`.
+  `tests/test_gateway.py` checks that the policy lists exactly the server's tools.
+- **Turn the agent on:** `GATEWAY_URL`, `GATEWAY_KEY` and `MODEL_API_KEY` in `.env`, and
+  `docker compose --profile agent up` with `ops/gateway/gateway.yaml` (see its example).
+  Each paid run is approved first (D18).
+- **The model or what it's told:** `MODEL_ID` and `MODEL_BASE_URL`; `INSTRUCTIONS` in
+  `app/agent/reader.py`.
+- **What the gateway does with a flagged text:** `on_suspicious` in the gateway config
+  (`annotate`, `block` or `log`).
 - **How a label is read:** the label tuples in `app/reading/invoice_reader.py`.
 - **The OCR page mode:** `TESSERACT_CONFIG` in `app/reading/text.py`.
 - **When a line counts as a wrapped cell:** the gaps in `app/reading/wrapped_cells.py`.
@@ -374,3 +448,16 @@ A database superuser can still switch triggers off; the app's login should never
   too (an `ubuntu:24.04` container with CI's packages is enough).
 - **OCR results depend on the Tesseract version.** 5.3.4 read "21" as "21°" where 5.5.6
   didn't. Tests assert that an accepted OCR reading is right, never a count.
+- **The MCP SDK drops arguments a tool doesn't take.** A model's extra top-level
+  `account_number` simply vanishes, which is safe but silent. The readings inside are
+  `Strict` models (`app/reading/fields.py`), so an account slipped into an invoice reading
+  is refused instead.
+- **A tool's optional result comes back wrapped.** A tool returning `Model | None` sends
+  `{"result": ...}` as structured content; the text block holds the model's own JSON, which
+  is what the tests parse.
+- **Compose reads every service, even ones whose profile is off.** A required variable
+  (`${TOOLS_KEY:?}`) in the agent's services broke the default stack, so the keys default
+  to empty and each service refuses to start without its key.
+- **The gateway's built-in rules miss payment instructions.** None of case 14's three lines
+  matches them; only our `ap-` rules flag them. The gateway's own README says its rules
+  don't generalise; domain rules are why `extra_rules` exists.
