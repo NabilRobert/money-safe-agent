@@ -1,13 +1,16 @@
 """Errors as `application/problem+json` (RFC 9457), each saying what happened and what to do.
 
-Routes raise `ProblemError`; the handlers installed by `install_problem_handlers` turn it,
-and FastAPI's own validation errors, into problem responses.
+Routes raise `ProblemError` and services raise `Refusal`; the handlers installed by
+`install_problem_handlers` turn them, and FastAPI's own validation errors, into problem
+responses.
 """
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+
+from app.refusal import Refusal
 
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 
@@ -36,6 +39,11 @@ async def handle_problem(_request: Request, error: Exception) -> JSONResponse:
     return problem_response(error.problem)
 
 
+async def handle_refusal(_request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, Refusal)  # Registered for Refusal only.
+    return problem_response(Problem(status=error.status, title=error.title, detail=error.detail))
+
+
 async def handle_validation(_request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, RequestValidationError)  # Registered for it only.
     fields = ", ".join(".".join(str(part) for part in item["loc"]) for item in error.errors())
@@ -50,4 +58,5 @@ async def handle_validation(_request: Request, error: Exception) -> JSONResponse
 
 def install_problem_handlers(api: FastAPI) -> None:
     api.add_exception_handler(ProblemError, handle_problem)
+    api.add_exception_handler(Refusal, handle_refusal)
     api.add_exception_handler(RequestValidationError, handle_validation)

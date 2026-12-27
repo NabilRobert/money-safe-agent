@@ -9,7 +9,10 @@ from typing import Annotated
 
 import typer
 
+from app.db import get_sessionmaker
+from docgen.keys import Pack
 from docgen.render import render_pack
+from docgen.seed import load_records
 from docgen.splits import DEV_MANIFEST, build_dev_split, manifest_for
 
 cli = typer.Typer(
@@ -43,3 +46,17 @@ def write_manifest() -> None:
     DEV_MANIFEST.parent.mkdir(parents=True, exist_ok=True)
     DEV_MANIFEST.write_text(manifest_for(build_dev_split()).model_dump_json(indent=2) + "\n")
     typer.echo(f"wrote {DEV_MANIFEST}")
+
+
+@cli.command("load-records")
+def load_records_for(
+    pack_folder: Annotated[Path, typer.Argument(help="A pack folder made by `generate`.")],
+) -> None:
+    """Load a pack's buyer records (supplier, PO, receipt, history) into DATABASE_URL.
+
+    Then submit the pack's files through POST /v1/packs. Synthetic data only.
+    """
+    pack = Pack.model_validate_json((pack_folder / "answer.json").read_text())
+    with get_sessionmaker().begin() as session:
+        supplier = load_records(session, pack)
+        typer.echo(f"Loaded records for {supplier.name}; now submit {pack_folder}'s files.")

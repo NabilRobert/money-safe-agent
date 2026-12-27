@@ -1,16 +1,89 @@
 # Guide: how one payout moves through the code
 
-This guide follows one real payout from the command line to the ledger. It is kept in
+This guide follows one real payout from an uploaded pack to the ledger. It is kept in
 step with the code: a change that makes it wrong updates it in the same PR. Every
 endpoint, its caller and auth, and the slice that brings it, is in [api.md](api.md).
 
-There is no AI yet. A person enters an approved payout by hand; later slices add the
-agent that drafts it and the screen where a second person approves it. Slice 2 made the
-fake bank fail the way the real provider does, and the payout state machine that copes.
-Slice 3 made the synthetic supplier documents the agent will read; how a pack is made has
-its own guide, [generator.md](generator.md).
+A person uploads a supplier's document pack. Code reads it, checks it against the
+buyer's own records and drafts a payout; a second person approves it; a durable workflow
+pays it and keeps the books. There is no AI yet: the agent, for the documents code can't
+read, comes in the slice's second branch (D28). The synthetic packs come from the
+generator, which has its own guide, [generator.md](generator.md).
+
+## The flow of one pack, up to approval
+
+```mermaid
+sequenceDiagram
+    actor Sari as Sari (ap_staff)
+    actor Budi as Budi (approver)
+    participant API as API
+    participant DB as Postgres
+    Sari->>API: POST /v1/sessions, then POST /v1/packs (invoice, faktur, ...)
+    API->>DB: store pack + files, status received
+    API-->>Sari: 202 with the pack
+    API->>DB: after the response: read each file, look up records, run checks
+    API->>DB: payout drafted (or flagged, with one row per flag)
+    Budi->>API: POST /v1/payouts/{id}/approvals {"draft_version": 1}
+    API->>DB: lock payout, check the rules, status approved + decision row
+    API->>DB: enqueue workflow payout-<id> (then "The flow of one payout")
+```
+
+1. **Sign in.** `POST /v1/sessions` (`app/api/routes/sessions.py`) checks the password
+   against its scrypt hash (`app/people/auth.py: sign_in`) and returns a token. Every
+   other `/v1` route turns `Authorization: Bearer <token>` back into a user
+   (`app/api/signed_in.py: current_user`). Only the token's SHA-256 is stored.
+2. **Upload.** `POST /v1/packs` (`app/api/routes/packs.py: submit_pack`) takes one form
+   field per document kind. `app/packs/intake.py: store_pack` checks there is exactly one
+   invoice, and that each file really is a PDF, PNG or JPEG by its first bytes
+   (`media_type_of`), then stores the pack. The reply is 202; drafting runs after it
+   (`app/packs/service.py: draft_and_commit`).
+3. **Read each document in code** (`app/reading/ladder.py: read_document`, D21):
+   1. a file read before (same SHA-256) gets its stored reading back;
+   2. a PDF with a text layer is read with pdfplumber (`app/reading/text.py: pdf_text`),
+      and table cells that wrapped are joined back up from where each word sits
+      (`app/reading/wrapped_cells.py: page_text`);
+   3. otherwise Tesseract reads it (`ocr_text`, page mode 6), and the reading is kept
+      only if its arithmetic adds up (`is_complete`).
+
+   The text becomes fields by label patterns, in Indonesian or English
+   (`app/reading/invoice_reader.py`, `other_readers.py`). A document code can't read
+   fully leaves the pack `needs_agent`.
+4. **Look up the buyer's records** (`app/packs/records.py`): the supplier by an NPWP the
+   invoice prints, else by its name; its PO and the receipt by number; the invoices
+   already paid or drafted for it.
+5. **Check** (`app/checks/run.py: run_checks`). Each check returns flags with a reason
+   it writes itself, never document text:
+   - `amounts.py`: the line arithmetic, subtotal, PPN (from `app/tax.py`), total, the
+     faktur and any credit note;
+   - `matching.py`: the three-way match, prices against the PO and quantities per item
+     against what was received;
+   - `duplicates.py`: the same invoice number, or the same amount within 30 days (D24);
+   - `accounts.py`: any account other than the one on file, and text addressed to the
+     system instead of a person.
+
+   The amount to pay is the total, less any credit note and PPh 23.
+6. **Draft** (`app/packs/drafting.py: write_payout`). The payout's account is copied from
+   the supplier record, never from a document (D26). The submitter is its drafter. With
+   any flag it is `flagged`; otherwise `drafted`.
+7. **Clear flags.** `POST .../flags/{flag_id}/resolutions` records who cleared one and
+   why (`app/payouts/approvals.py: resolve_flag`). Clearing the last one makes the
+   payout `drafted` again, as a new draft version.
+8. **Approve.** `POST .../approvals` (`approvals.py: approve`) locks the payout and refuses
+   unless: the caller is an approver and didn't draft it (D19), no flag is open, the
+   draft version is the one they reviewed, and the supplier's account neither changed
+   since the draft nor in the last 24 hours (D23). The decision is stored as a row, with
+   the `Idempotency-Key` if sent. After it commits, the route queues the payout workflow,
+   and the payout follows the flow below.
+
+**A new bank account** never comes from a pack. `app/suppliers/bank_changes.py`: someone
+proposes it with its source, someone phones the supplier on the number already on file
+(`record_call` refuses any other number), and an approver other than the proposer
+approves it. That writes the account to the supplier and starts the 24-hour hold.
 
 ## The flow of one payout
+
+An approval queues the payout (above). A payout can also be entered by hand, already
+approved, with `money-safe create-payout`; the diagram starts there.
 
 ```mermaid
 sequenceDiagram
@@ -98,8 +171,8 @@ sequenceDiagram
    if it is still waiting. This is how a reversal that arrives days after the payout
    workflow ended still reaches the ledger.
 5. **Look at it.** `GET /v1/payouts/{id}` (`app/api/routes/payouts.py`, logic in
-   `app/payouts/service.py: read_payout`) shows the payout, its attempts and its ledger
-   entries. `GET /v1/ledger/entries?payout_id=` (`app/ledger/service.py: list_entries`)
+   `app/payouts/service.py: read_payout`) shows the payout, its flags, attempts and
+   ledger entries. `GET /v1/ledger/entries?payout_id=` (`app/ledger/service.py: list_entries`)
    shows the entries alone.
 
 ### Why a step can run twice, and why that is safe
@@ -160,7 +233,21 @@ A database superuser can still switch triggers off; the app's login should never
 
 | Term | Meaning | In the code |
 |---|---|---|
-| Payout | One approved amount owed to one supplier | `app/payouts/tables.py: Payout` |
+| Pack | The documents a supplier hands in for one invoice (*tukar faktur*): invoice, faktur, delivery note, and so on | `app/packs/tables.py: Pack` |
+| Reading ladder | Cheapest reader first: stored reading, PDF text, OCR, then the agent (D21) | `app/reading/ladder.py` |
+| OCR | Reading text from an image; here Tesseract | `app/reading/text.py: ocr_text` |
+| Wrapped cell | A table cell whose text runs onto a second line; joined back before reading | `app/reading/wrapped_cells.py` |
+| Faktur | The tax invoice from Coretax that lets the buyer claim the PPN | `FakturFields` |
+| PPN, PPh 23 | VAT the supplier charges; income tax the buyer withholds from a service payment | `app/tax.py` |
+| Three-way match | The invoice against the PO and what was received | `app/checks/matching.py` |
+| Flag | A failed check, with a fixed-sentence reason; a person resolves it before approval | `PayoutFlag`, `app/checks/flags.py` |
+| Draft version | Goes up when a flagged payout is cleared; an approval names the version it saw | `Payout.draft_version` |
+| Decision | An approval or rejection, stored as a record rather than a status edit | `PayoutDecision` |
+| Bank change | Proposal, phone check to the number on file, second-person approval (D23) | `app/suppliers/bank_changes.py` |
+| Hold | No approval for 24 hours after a supplier's account changes | `BANK_CHANGE_HOLD` |
+| Bearer token | The sign-in token sent as `Authorization: Bearer …`; stored only as its hash | `app/people/auth.py` |
+| Refusal | A request the business rules refuse; becomes a problem response | `app/refusal.py` |
+| Payout | One amount owed to one supplier, drafted, then approved | `app/payouts/tables.py: Payout` |
 | Attempt | One try at sending a payout to the provider; a retry after failure is a new attempt | `PayoutAttempt` |
 | `reference_id` | Our name for an attempt at the provider: `<payout id>-<attempt number>` | computed column on `payout_attempts` |
 | Idempotency key | A header telling the provider "this is the same request as before"; here it equals the `reference_id` | `XenditClient.create_payout` |
@@ -198,6 +285,19 @@ A database superuser can still switch triggers off; the app's login should never
 
 ## Where to change things
 
+- **A check, or a flag's reason:** the check's module in `app/checks/`; a new flag code
+  goes in `FlagCode` and `EVAL_FLAG` (`app/checks/flags.py`) and in `CHECKS`
+  (`app/checks/run.py`). `tests/test_checks_cases.py` runs every case's answer key.
+- **The phrasings that flag an instruction:** `INSTRUCTION_PATTERNS` in
+  `app/checks/accounts.py`, with a test of a new phrasing and an ordinary line it must
+  not flag.
+- **How a label is read:** the label tuples in `app/reading/invoice_reader.py`.
+- **The OCR page mode:** `TESSERACT_CONFIG` in `app/reading/text.py`.
+- **When a line counts as a wrapped cell:** the gaps in `app/reading/wrapped_cells.py`.
+- **Upload limits:** `MAX_FILE_BYTES` and `MAX_FILES` in `app/packs/intake.py`.
+- **The bank-change hold:** `BANK_CHANGE_HOLD` in `app/payouts/approvals.py`.
+- **How long sign-in lasts:** `SESSION_LIFETIME` in `app/people/auth.py`.
+- **A person who can sign in:** `money-safe create-user`.
 - **A journal rule** (which accounts an event debits and credits):
   `app/ledger/posting.py: EVENT_ACCOUNTS`. A new event also needs a migration that
   widens the `known_event` check.
@@ -224,7 +324,8 @@ A database superuser can still switch triggers off; the app's login should never
   `tests/test_failure_modes.py`.
 - **A workflow's steps:** bump `WORKFLOW_VERSION` and drain first (docs/deploy.md).
 - **A new endpoint:** a thin route in `app/api/routes/`, logic in the area's service
-  module, and its row in [api.md](api.md). Errors raise `ProblemError`.
+  module, and its row in [api.md](api.md). Routes raise `ProblemError`; services raise
+  `Refusal`.
 - **The webhook token:** `PROVIDER_CALLBACK_TOKEN` (the fake bank sends the same value as
   `FAKEBANK_CALLBACK_TOKEN`).
 - **A database rule:** a new Alembic migration in `migrations/versions/`; never edit an
@@ -258,3 +359,18 @@ A database superuser can still switch triggers off; the app's login should never
   making one connects to the database when the module is imported. Here each step is
   idempotent on its own, so correctness rests on the database's constraints, not on DBOS's
   bookkeeping.
+- **A `Result` is not a list of pairs to `dict()`.** SQLAlchemy's `Result` has a
+  `.keys()` method (its column names), so `dict(result)` treats it as a mapping and
+  fails. Build the dict with a loop (`app/packs/service.py: read_pack`).
+- **An exception can't be a frozen dataclass.** Python writes `__traceback__` onto an
+  exception as it propagates, which a frozen dataclass refuses; `Refusal` is a plain
+  class.
+- **Stock codes drawn one by one can repeat.** A long invoice's lines got the same code
+  and became one item at two prices, so the three-way match flagged a clean pack. The
+  generator now draws codes without replacement.
+- **macOS and Linux render the documents differently.** The templates ask for DejaVu
+  Sans; Linux has it and macOS falls back to a narrower font. Reading tuned on macOS
+  missed values that wrap in DejaVu, and CI caught it. Check reading changes on Linux
+  too (an `ubuntu:24.04` container with CI's packages is enough).
+- **OCR results depend on the Tesseract version.** 5.3.4 read "21" as "21°" where 5.5.6
+  didn't. Tests assert that an accepted OCR reading is right, never a count.

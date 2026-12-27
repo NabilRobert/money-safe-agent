@@ -1,4 +1,4 @@
-# Typed stub for the pypdfium2 calls the generator makes; the package ships no types.
+# Typed stub for the pypdfium2 calls the generator and the OCR step make; it ships no types.
 from PIL import Image
 
 class PdfBitmap:

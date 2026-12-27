@@ -7,14 +7,15 @@ double-entry ledger the database itself keeps balanced, and nightly reconciliati
 **The claim it proves:** no payout is ever paid twice, lost or booked wrong, even when a
 step fails partway.
 
-Status: **slice 3 of 8, a document generator and dev set.** An approved payout, entered
-by hand, runs through the workflow to a fake bank and is booked in the ledger, and the
-ledger stays balanced through every failure the fake bank can throw, including a worker
-killed mid-payout (`ops/crash-demo.sh`). Slice 3 adds `docgen/`, which writes synthetic
-Indonesian supplier packs (PO, delivery note, invoice, faktur pajak) answer key first, as
-PDFs or scanned, photographed and handwritten images: 60 dev packs across the 14 eval
-cases ([docs/generator.md](docs/generator.md)). No AI yet; that comes in slice 4. The plan
-is in [docs/planning/](docs/planning/README.md).
+Status: **slice 4 of 8, first branch: packs in, drafted, approved, paid.** A person
+uploads a supplier's pack; code reads it (PDF text, then OCR), checks it against the
+buyer's PO, receipt and payment history, and drafts a payout to the account on file,
+flagged where a check fails. A second person approves it, and the durable workflow pays
+it at a fake bank and books it in a double-entry ledger that stays balanced through every
+failure the fake bank can throw, including a worker killed mid-payout
+(`ops/crash-demo.sh`). The agent, for documents code can't read, comes in the slice's
+second branch. Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
+The plan is in [docs/planning/](docs/planning/README.md).
 All data is synthetic, and money moves only in a fake bank or Xendit test mode.
 
 ## Run it
@@ -23,17 +24,31 @@ All data is synthetic, and money moves only in a fake bank or Xendit test mode.
 cp .env.example .env && docker compose up -d --build
 ```
 
-Set `POSTGRES_PASSWORD` and `PROVIDER_CALLBACK_TOKEN` in `.env` first. Then pay a made-up
-supplier:
+Set `POSTGRES_PASSWORD` and `PROVIDER_CALLBACK_TOKEN` in `.env` first. Add two people
+(each command asks for a password):
+
+```bash
+docker compose run --rm worker money-safe create-user --username sari --display-name Sari --role ap_staff
+```
+
+```bash
+docker compose run --rm worker money-safe create-user --username budi --display-name Budi --role approver
+```
+
+Then sign in as Sari with `POST /v1/sessions`, upload a pack with `POST /v1/packs`, and
+approve its payout as Budi with `POST /v1/payouts/<id>/approvals`; `/docs` serves the
+OpenAPI page to try them in. A pack is drafted only for a supplier whose records (PO,
+receipt, account on file) are in the database: `tests/test_end_to_end.py` loads a
+generated pack's records with `docgen/seed.py` and runs this whole path, and the demo
+slice adds a one-command seed for the stack. Open `/v1/payouts/<id>` to watch a payout go
+from `approved` to `succeeded`, with its two ledger entries. Stop with
+`docker compose down`. Every endpoint is in [docs/api.md](docs/api.md).
+
+To see the payment side alone, enter a payout already approved and watch it get paid:
 
 ```bash
 docker compose run --rm worker money-safe create-payout --supplier-name "CV Contoh Sinar Abadi" --bank-bic CENAIDJA --account-number 0000123456 --account-holder-name "CV CONTOH SINAR ABADI" --amount 10900000 --description "CONTOH INV-001" --drafted-by sari --approved-by budi
 ```
-
-It prints the payout's id. Open `http://127.0.0.1:8020/v1/payouts/<id>` to watch it go from
-`submitted` to `succeeded`, with its two ledger entries; the fake bank's webhook wakes the
-workflow when the payout settles. Stop with `docker compose down`. Every endpoint, and the
-slice that brings it, is in [docs/api.md](docs/api.md); `/docs` serves the OpenAPI page.
 
 ## Tests
 
@@ -47,7 +62,8 @@ docker run -d --name money-safe-test-db -p 127.0.0.1:55460:5432 -e POSTGRES_HOST
 MONEY_SAFE_TEST_ADMIN_URL=postgresql://postgres@localhost:55460/postgres uv run pytest
 ```
 
-The document generator's render tests need the Pango library: `brew install pango` on
+Reading scans needs Tesseract (`brew install tesseract`, or `apt-get install
+tesseract-ocr`). The document generator's render tests need the Pango library: `brew install pango` on
 macOS, then run the tests as `uv run --env-file docgen/macos.env pytest ...` (macOS hides
 Homebrew's library path from `uv run`); on Debian or Ubuntu, `apt-get install
 libpango-1.0-0 libpangoft2-1.0-0`. To build the 60 dev packs into `data/devset-v1/`:
@@ -63,24 +79,29 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 
 | Folder | What it does |
 |---|---|
-| `app/payouts/` | The payout workflows (`workflow.py`, `event_workflow.py`, DBOS), the state machine (`states.py`, `outcomes.py`, `progress.py`), attempts, hand entry |
+| `app/packs/` | Taking a pack in (`intake.py`), finding the buyer's records (`records.py`), drafting the payout (`drafting.py`) |
+| `app/reading/` | Reading documents in code: PDF text and OCR (`text.py`), the ladder (`ladder.py`), label patterns into fields |
+| `app/checks/` | The deterministic checks: amounts and tax, three-way match, duplicates, accounts and instructions |
+| `app/parsing/` | The rupiah amount parser, copied from ava-finance-agent |
+| `app/payouts/` | Approval and flags (`approvals.py`), the payout workflows (`workflow.py`, `event_workflow.py`, DBOS), the state machine (`states.py`, `outcomes.py`, `progress.py`), attempts, hand entry |
+| `app/suppliers/`, `app/purchasing/`, `app/people/` | Supplier records and bank changes; POs, receipts and paid invoices; users and sign-in |
 | `app/ledger/` | The double-entry tables and `post_payout_entry` |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
 | `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)) |
-| `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `create-payout`, `pending-workflows` |
+| `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `create-user`, `create-payout`, `pending-workflows` |
 | `migrations/` | Alembic; the first migration holds the ledger's database rules |
 | `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |
 | `app/tax.py` | PPN, DPP nilai lain and PPh 23 in whole rupiah; the generator and the checks share it |
-| `docgen/` | The synthetic document generator: answer keys (`cases.py`, `build.py`), rule checks (`rules.py`), rendering (`render.py`, `noise.py`, `templates/`), the `money-safe-docgen` command |
+| `docgen/` | The synthetic document generator: answer keys (`cases.py`, `build.py`), rule checks (`rules.py`), rendering (`render.py`, `noise.py`, `templates/`), loading a pack into the app (`seed.py`), the `money-safe-docgen` command |
 | `evals/devset-v1/` | The dev split's manifest: pack ids, cases, seeds and answer-key hashes |
-| `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2) |
+| `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2, pytesseract) |
 | `ops/` | `crash-demo.sh` (kill the worker mid-payout) and the reverse-proxy example |
 | `tests/` | pytest and Hypothesis, against a throwaway Postgres |
-| `docs/guide.md` | How one payout flows through the code, a glossary, where to change things |
+| `docs/guide.md` | How one pack becomes a paid payout through the code, a glossary, where to change things |
 | `docs/generator.md` | How a document pack is made, case by case, and where to change it |
 | `docs/api.md` | Every endpoint, its caller and auth, and the slice that delivers it |
 | `docs/deploy.md` | Deploying on the shared server |
-| `docs/planning/` | The plan, the slices and the decisions (D1–D27) |
+| `docs/planning/` | The plan, the slices and the decisions (D1–D28) |
 
 ## Licence
 

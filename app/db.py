@@ -4,6 +4,7 @@ One engine per process, made on first use, so importing a module never connects.
 """
 
 from functools import lru_cache
+from importlib import import_module
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -22,4 +23,8 @@ def get_engine() -> Engine:
 
 @lru_cache
 def get_sessionmaker() -> sessionmaker[Session]:
+    # Loads every table, so foreign keys between areas resolve. Imported here, not at the
+    # top, because every table module imports Base from this module.
+    import_module("app.tables")
+
     return sessionmaker(get_engine(), expire_on_commit=False)

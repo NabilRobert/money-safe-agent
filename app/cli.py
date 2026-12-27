@@ -4,6 +4,7 @@ money-safe migrate
 money-safe worker
 money-safe pending-workflows
 money-safe create-payout --supplier-name "CV Contoh Sinar" ... --drafted-by sari --approved-by budi
+money-safe create-user --username budi --display-name Budi --role approver
 """
 
 from typing import Annotated
@@ -16,6 +17,8 @@ from dbos import DBOS
 from app.db import get_sessionmaker
 from app.payouts.dbos_client import count_unfinished_workflows, enqueue_payout
 from app.payouts.hand_entry import HandEnteredPayout, insert_approved_payout
+from app.people.auth import create_user as add_user
+from app.people.tables import Role
 from app.settings import get_settings
 from app.worker import run_worker
 
@@ -72,3 +75,16 @@ def create_payout(  # noqa: PLR0913 - one argument per field of a hand-entered p
         payout_id = insert_approved_payout(session, entry)
     enqueue_payout(payout_id)
     typer.echo(f"Payout {payout_id} queued. Follow it at /v1/payouts/{payout_id}.")
+
+
+@cli.command("create-user")
+def create_user(
+    username: Annotated[str, typer.Option()],
+    display_name: Annotated[str, typer.Option()],
+    role: Annotated[Role, typer.Option(help="ap_staff submits packs; approver approves.")],
+    password: Annotated[str, typer.Option(prompt=True, hide_input=True, confirmation_prompt=True)],
+) -> None:
+    """Add a person who signs in to the API. The password is asked for, never echoed."""
+    with get_sessionmaker().begin() as session:
+        add_user(session, username, display_name, role, password)
+    typer.echo(f"{username} can now sign in as {role}.")

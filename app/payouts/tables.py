@@ -1,10 +1,14 @@
 """Payouts and their attempts (D22).
 
-A payout is one approved amount owed to one supplier. Each time it is sent to the
-provider is an attempt, numbered from 1. The attempt's `reference_id`, which is also its
-idempotency key, is `<payout id>-<attempt number>`, computed by the database so no code
-path can send a different one. The migration adds two partial unique indexes: one open
-attempt per payout, and at most one succeeded attempt per payout.
+A payout is one amount owed to one supplier. Hand-entered payouts start approved. A
+payout drafted from a pack starts drafted or flagged, carries its flags and the
+checker's decision, and can't be approved while a flag is open (03, step 4).
+
+Each time a payout is sent to the provider is an attempt, numbered from 1. The attempt's
+`reference_id`, which is also its idempotency key, is `<payout id>-<attempt number>`,
+computed by the database so no code path can send a different one. The migration adds two
+partial unique indexes: one open attempt per payout, and at most one succeeded attempt per
+payout.
 """
 
 from datetime import datetime
@@ -17,7 +21,9 @@ from sqlalchemy import (
     Computed,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
+    Integer,
     Text,
     func,
     text,
@@ -72,6 +78,18 @@ class Payout(Base):
     approved_by: Mapped[str | None] = mapped_column(Text)
     # Why the payout is in manual_review; None when it never went there.
     review_reason: Mapped[str | None] = mapped_column(Text)
+    # These five are None for a hand-entered payout, which has no pack or supplier record.
+    supplier_id: Mapped[UUID | None] = mapped_column(ForeignKey("suppliers.id"))
+    pack_id: Mapped[UUID | None] = mapped_column(ForeignKey("packs.id"), unique=True)
+    invoice_number: Mapped[str | None] = mapped_column(Text)
+    normalised_invoice_number: Mapped[str | None] = mapped_column(Text)
+    # The total the invoice printed, before any credit note or withholding: what a re-sent
+    # copy of the same invoice would print, for the duplicate check (D24).
+    invoice_total: Mapped[int | None] = mapped_column(BigInteger)
+    # PPh 23 the buyer keeps and deposits with the tax office; 0 for goods.
+    withholding: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    # Goes up each time the draft changes, so an approval names the version it saw.
+    draft_version: Mapped[int] = mapped_column(Integer, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -110,3 +128,42 @@ class PayoutAttempt(Base):
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # None while the attempt is open.
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PayoutFlag(Base):
+    """A check that failed on a draft. Its reason is a fixed sentence written by the check,
+    never by the model; a person must resolve it before the payout can be approved."""
+
+    __tablename__ = "payout_flags"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    payout_id: Mapped[UUID] = mapped_column(ForeignKey("payouts.id"), index=True)
+    code: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    raised_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The three below are None while the flag is open.
+    resolved_by: Mapped[str | None] = mapped_column(ForeignKey("users.username"))
+    resolution_note: Mapped[str | None] = mapped_column(Text)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PayoutDecision(Base):
+    """A checker's approval or rejection: the record the API creates instead of a status
+    edit (docs/api.md). The idempotency key makes a repeated request return the first."""
+
+    __tablename__ = "payout_decisions"
+    __table_args__ = (
+        CheckConstraint("decision IN ('approved', 'rejected')", name="known_decision"),
+        CheckConstraint("decision = 'approved' OR reason IS NOT NULL", name="rejection_has_reason"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    payout_id: Mapped[UUID] = mapped_column(ForeignKey("payouts.id"), index=True)
+    decision: Mapped[str] = mapped_column(Text)
+    decided_by: Mapped[str] = mapped_column(ForeignKey("users.username"))
+    # Required for a rejection; optional for an approval.
+    reason: Mapped[str | None] = mapped_column(Text)
+    draft_version: Mapped[int] = mapped_column(Integer)
+    # None when the client sent no Idempotency-Key header.
+    idempotency_key: Mapped[str | None] = mapped_column(Text, unique=True)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
