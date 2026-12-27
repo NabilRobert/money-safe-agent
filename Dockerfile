@@ -8,7 +8,11 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web ./
-RUN npm run build
+# The public demo's accounts, listed on the sign-in page (src/lib/demoAccounts.ts). Empty
+# outside the demo. On the demo the passwords are meant to be public: they end up in the
+# page's JavaScript.
+ARG DEMO_ACCOUNTS=""
+RUN VITE_DEMO_ACCOUNTS="$DEMO_ACCOUNTS" npm run build
 
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 

@@ -76,6 +76,37 @@ A payout that can't finish, such as an RTGS payout queued over a holiday, can wa
 `PAYOUT_MAX_WAIT_SECONDS`. If the bump can't wait that long, leave the old worker running
 beside the new one until its version drains.
 
+## The public demo
+
+The demo is the same stack with two demo accounts and a nightly reset (D25, D31). Do this
+after the first deploy, once.
+
+1. **The accounts.** In the server's `.env`, set `DEMO_ACCOUNTS` as in `.env.example`, with
+   a password from `openssl rand -hex 8` for each. They are shown on the sign-in page, so
+   use them nowhere else. Then `docker compose up -d --build`, so the page lists them.
+2. **The snapshot.** On a dev machine (it renders documents), with the same value:
+
+   ```bash
+   DEMO_ACCOUNTS='...' ops/demo/make-snapshot.sh
+   ```
+
+   Copy `ops/demo/demo-seed.dump` to the same path on the server.
+3. **The first reset.** On the server, `ops/demo/reset.sh`. Then sign in as Budi and check
+   that the six packs are waiting.
+4. **Every night.** A crontab line for the user that runs Docker, with the repo's path on
+   the server in place of `/path/to/money-safe-agent`:
+
+   ```
+   0 3 * * * /path/to/money-safe-agent/ops/demo/reset.sh >> /path/to/money-safe-agent/ops/demo/reset.log 2>&1
+   ```
+
+   The reset stops the API, worker and fake bank for a few seconds. Visitors are signed
+   out, and anything they approved or uploaded is gone.
+
+Make a new snapshot after changing `DEMO_CASES` (`docgen/demo.py`), `DEMO_ACCOUNTS` or the
+password settings in `app/people/auth.py`. A snapshot older than the code is fine
+otherwise: the reset runs the migrations after restoring it.
+
 ## Stopping
 
 `docker compose down` keeps the database volume; `docker compose down -v` deletes it.

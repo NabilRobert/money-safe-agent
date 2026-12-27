@@ -1,12 +1,19 @@
 """Signing in: password hashes, session tokens and their expiry. Needs the test database."""
 
+import threading
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.orm import Session
 
+from app.people import auth
 from app.people.auth import (
+    PASSWORD_CHECKS_AT_ONCE,
+    SCRYPT_N,
+    SCRYPT_R,
     create_user,
     hash_password,
     password_matches,
@@ -24,6 +31,37 @@ PASSWORD = "correct horse battery staple"
 def roll_back(session: Session) -> Iterator[None]:
     yield
     session.rollback()
+
+
+def test_one_password_check_needs_at_most_16_mib() -> None:
+    # scrypt's memory is 128 * r * N bytes, and the API has about 50 MiB to spare (auth.py).
+    assert 128 * SCRYPT_R * SCRYPT_N <= 16 * 1024 * 1024
+
+
+def test_password_checks_run_on_two_threads_at_most(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two bounds: how many checks run at once, and how many threads ever run one (each
+    # keeps its 16 MiB afterwards, auth.py).
+    running = 0
+    most_at_once = 0
+    threads: set[int] = set()
+    counting = threading.Lock()
+
+    def slow_scrypt(*_args: object, **_kwargs: object) -> bytes:
+        nonlocal running, most_at_once
+        with counting:
+            running += 1
+            most_at_once = max(most_at_once, running)
+            threads.add(threading.get_ident())
+        time.sleep(0.05)
+        with counting:
+            running -= 1
+        return b"digest"
+
+    monkeypatch.setattr(auth.hashlib, "scrypt", slow_scrypt)
+    with ThreadPoolExecutor(max_workers=PASSWORD_CHECKS_AT_ONCE * 5) as callers:
+        list(callers.map(hash_password, ["pw"] * PASSWORD_CHECKS_AT_ONCE * 5))
+    assert most_at_once == PASSWORD_CHECKS_AT_ONCE
+    assert len(threads) <= PASSWORD_CHECKS_AT_ONCE
 
 
 def test_a_password_matches_only_its_own_hash() -> None:

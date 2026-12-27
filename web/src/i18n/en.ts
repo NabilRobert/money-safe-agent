@@ -6,13 +6,19 @@ export default {
     signOut: 'Sign out',
     signedInAs: '{name} ({role})',
   },
-  roles: { ap_staff: 'AP staff', approver: 'Approver' },
+  roles: { ap_staff: 'AP staff', approver: 'Finance manager' },
   signIn: {
     heading: 'Sign in',
     username: 'Username',
     password: 'Password',
     submit: 'Sign in',
     busy: 'Signing in…',
+    demo: {
+      heading: 'Demo accounts',
+      note: 'A public demo with made-up suppliers and a pretend bank. It resets every night.',
+      account: '{name}, {role}',
+      use: 'Use',
+    },
   },
   queue: {
     heading: 'Waiting',

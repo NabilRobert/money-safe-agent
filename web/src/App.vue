@@ -4,6 +4,7 @@
 import { onMounted, ref } from 'vue'
 import SignInForm from '@/components/SignInForm.vue'
 import ApprovalPage from '@/pages/ApprovalPage.vue'
+import { DEMO_ACCOUNTS } from '@/lib/demoAccounts'
 import { currentUser, restoreSession, signIn, signOut } from '@/lib/session'
 
 const busy = ref(false)
@@ -34,6 +35,6 @@ onMounted(restoreSession)
       </span>
     </header>
     <ApprovalPage v-if="currentUser" :key="currentUser.username" :me="currentUser" />
-    <SignInForm v-else :busy="busy" :error="error" @submit="submit" />
+    <SignInForm v-else :busy="busy" :error="error" :demo-accounts="DEMO_ACCOUNTS" @submit="submit" />
   </div>
 </template>

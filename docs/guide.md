@@ -116,6 +116,39 @@ flowchart LR
    the bar says why (`approvalBlocker`): the API refuses the same cases. Then the queue
    reloads and the next payout opens.
 
+## The public demo
+
+The deployed demo has two ordinary users, Sari (AP staff) and Budi (finance manager),
+and six packs waiting (D25, D31). Every night the database goes back to that state. No
+code path in the app knows it is a demo.
+
+```mermaid
+flowchart LR
+    accounts["DEMO_ACCOUNTS<br/>(.env, not committed)"] --> seed["docgen/demo.py: seed_demo<br/>(dev machine)"]
+    accounts --> build["Dockerfile: screen stage<br/>VITE_DEMO_ACCOUNTS"]
+    seed --> dump["ops/demo/demo-seed.dump"]
+    dump --> reset["ops/demo/reset.sh<br/>(host cron, nightly)"]
+    reset --> db[(Postgres)]
+    build --> signin["components/SignInForm.vue<br/>lists the accounts"]
+```
+
+1. **The accounts** are one JSON value, `DEMO_ACCOUNTS`: username, display name, role and
+   password for each. The seed creates the users from it, and the screen's build lists the
+   same accounts on the sign-in page (`web/src/lib/demoAccounts.ts`). The passwords are
+   public on purpose. Outside the demo it is empty, and the sign-in page shows only the
+   form.
+2. **The snapshot** (`ops/demo/make-snapshot.sh`, on a dev machine). It starts a
+   throwaway Postgres, runs `money-safe migrate`, then `money-safe-docgen seed-demo`
+   (`docgen/demo.py: seed_demo`). That adds the users, renders each case in `DEMO_CASES`,
+   loads its buyer records (`docgen/seed.py: load_records`), submits it as Sari and
+   drafts it (`app/packs/drafting.py: draft_pack`). The database is then dumped to
+   `ops/demo/demo-seed.dump` (git-ignored) and copied to the server.
+3. **The nightly reset** (`ops/demo/reset.sh`, run by host cron). It stops every service
+   with a database connection, plus the fake bank, which keeps payouts in memory. It drops
+   the database and restores the dump, which includes DBOS's tables, so no workflow from
+   the day survives. It runs `migrate`, so an older snapshot comes up to the current
+   schema, then starts the services again. Sessions go too: everyone is signed out.
+
 ## When code can't read a document: the agent
 
 ```mermaid
@@ -328,6 +361,10 @@ A database superuser can still switch triggers off; the app's login should never
 | Blob URL | A `blob:` address for bytes the page already holds; how a page image fetched with the token is shown | `web/src/components/DocumentViewer.vue` |
 | Schema (zod) | The screen's runtime check of each API answer's shape | `web/src/lib/schemas.ts` |
 | Message file | Every word the screen shows, by key; `t('flags.clear')` looks one up (vue-i18n) | `web/src/i18n/en.ts` |
+| Demo accounts | The public demo's two ordinary users, listed with their passwords on its sign-in page | `DEMO_ACCOUNTS`, `docgen/demo.py`, `web/src/lib/demoAccounts.ts` |
+| Demo snapshot | A `pg_dump` of the seeded demo database; the nightly reset restores it | `ops/demo/make-snapshot.sh` |
+| Nightly reset | A host cron job, outside the app, that puts the demo database back to the snapshot | `ops/demo/reset.sh` |
+| scrypt | The password hash: deliberately slow and memory-hungry, so guessing is expensive | `app/people/auth.py` |
 | Pack | The documents a supplier hands in for one invoice (*tukar faktur*): invoice, faktur, delivery note, and so on | `app/packs/tables.py: Pack` |
 | Reading ladder | Cheapest reader first: stored reading, PDF text, OCR, then the agent (D21) | `app/reading/ladder.py` |
 | OCR | Reading text from an image; here Tesseract | `app/reading/text.py: ocr_text` |
@@ -455,6 +492,16 @@ A database superuser can still switch triggers off; the app's login should never
 - **A database rule:** a new Alembic migration in `migrations/versions/`; never edit an
   applied one. `alembic check` in CI catches table classes that drift from migrations.
 
+- **The demo's packs:** `DEMO_CASES` in `docgen/demo.py`, then a new snapshot
+  (`ops/demo/make-snapshot.sh`) copied to the server.
+- **The demo's accounts:** `DEMO_ACCOUNTS` in the server's `.env` (rebuild the image, so
+  the sign-in page lists them) and the same value for a new snapshot.
+- **When the demo resets:** the cron line on the server (docs/deploy.md, "The public
+  demo").
+- **Password hashing cost:** `SCRYPT_*` and `PASSWORD_CHECKS_AT_ONCE` in
+  `app/people/auth.py`. Stored hashes don't record their settings, so a change means
+  setting passwords again, and a new demo snapshot.
+
 ## Traps found while building
 
 - **Xendit v3 has no "find payout by reference" call.** The submit step looks the
@@ -520,3 +567,14 @@ A database superuser can still switch triggers off; the app's login should never
   `min-w-0`.
 - **`t()` takes any string.** A mistyped key would show the key itself. The key test reads
   every `t('...')` in `web/src`; its pattern skips `emit('select')`, which also ends in `t(`.
+- **A memory-hungry hash crashed the API.** scrypt at OWASP's N=2^17 takes 128 MiB per
+  check, and the API container has 192 MiB, so two wrong sign-ins at once killed it. With
+  N=2^14, r=8, p=5 (the same work, 16 MiB) it still ran out under a burst: glibc keeps a
+  thread's freed buffer in that thread's arena, and FastAPI ran the checks on up to 40
+  threads. Checks now run on a two-thread pool of their own (`app/people/auth.py`).
+- **The demo can't count on OCR.** Whether code reads a scan depends on the Tesseract
+  version (D21), and a pack waiting for the agent has no payout to show, so the demo's
+  packs are text PDFs. The seed test checks that each one drafts.
+- **The snapshot and the screen must list the same passwords.** The screen's list is
+  fixed when the image is built; the users are fixed when the snapshot is made. Both read
+  `DEMO_ACCOUNTS`; change one, redo the other.

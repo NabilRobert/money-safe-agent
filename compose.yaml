@@ -9,7 +9,11 @@
 name: money-safe-agent
 
 x-app: &app
-  build: .
+  build:
+    context: .
+    args:
+      # The public demo only: the sign-in page lists these accounts (docs/deploy.md).
+      DEMO_ACCOUNTS: ${DEMO_ACCOUNTS:-}
   image: money-safe-agent:local
   environment:
     DATABASE_URL: postgresql+psycopg://money_safe:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/money_safe

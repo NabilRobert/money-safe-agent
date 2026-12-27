@@ -1,4 +1,4 @@
-"""`money-safe-docgen`: build the dev split's answer keys and render its documents.
+"""`money-safe-docgen`: build the dev split's answer keys, render its documents, seed the demo.
 
 A local and CI tool, not part of the server. On macOS, run it as
 `uv run --env-file docgen/macos.env money-safe-docgen ...` so WeasyPrint finds Pango.
@@ -10,6 +10,7 @@ from typing import Annotated
 import typer
 
 from app.db import get_sessionmaker
+from docgen.demo import parse_demo_accounts, seed_demo
 from docgen.keys import Pack
 from docgen.render import render_pack
 from docgen.seed import load_records
@@ -60,3 +61,28 @@ def load_records_for(
     with get_sessionmaker().begin() as session:
         supplier = load_records(session, pack)
         typer.echo(f"Loaded records for {supplier.name}; now submit {pack_folder}'s files.")
+
+
+@cli.command("seed-demo")
+def seed_demo_database(
+    accounts: Annotated[
+        str,
+        typer.Option(
+            envvar="DEMO_ACCOUNTS",
+            help="JSON list of {username, display_name, role, password}; see .env.example.",
+        ),
+    ],
+    out: Annotated[Path, typer.Option(help="Folder for the rendered packs.")] = Path("data/demo"),
+) -> None:
+    """Fill an empty, migrated DATABASE_URL with the demo accounts and drafted demo packs.
+
+    ops/demo/make-snapshot.sh runs this and dumps the result. Synthetic data only.
+    """
+    try:
+        demo_accounts = parse_demo_accounts(accounts)
+    except ValueError as refused:  # Pydantic's ValidationError is a ValueError too.
+        raise typer.BadParameter(str(refused), param_hint="DEMO_ACCOUNTS") from refused
+    with get_sessionmaker().begin() as session:
+        for seeded in seed_demo(session, demo_accounts, out):
+            typer.echo(f"case {seeded.case:2d}  {seeded.result:16s}  {seeded.folder}")
+    typer.echo(f"Seeded {len(demo_accounts)} accounts.")

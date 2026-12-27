@@ -366,6 +366,38 @@ regulations.**
   pack, took 36 seconds in the in-app browser (2026-12-27). The slice asks for under a
   minute.
 
+**D31. The public demo, as built (slice 5, second branch).**
+- **Accounts:** one value, `DEMO_ACCOUNTS` (JSON: username, display name, role,
+  password), in the server's `.env`. The seed creates the users from it, and the image's
+  screen build lists the same accounts on the sign-in page, with a "Use" button that fills
+  the form. They are ordinary users with no special code path (D25). The passwords are
+  public on purpose and never committed. Budi's role, `approver`, is shown as "Finance
+  manager", D25's title.
+  - Rejected: a demo setting the API serves to the page (an app code path that exists only
+    for the demo); hard-coding the names in the screen (the no-hardcoding rule, and two
+    places to keep in step).
+- **Packs:** six text-PDF cases from the demo script: clean (1), bank-account change (11),
+  hidden instruction (14), PPh 23 service (12), wrong total (10), partial delivery (13).
+  Each is drafted by the same code an upload uses, as Sari, so Budi can approve. Scans, the
+  photo and the handwritten nota wait for replayed agent runs: whether code reads a scan
+  depends on the Tesseract version (D21), and a pack waiting for the agent shows nothing.
+- **Reset by snapshot:** `ops/demo/make-snapshot.sh` seeds a throwaway Postgres (the
+  compose file's pinned image) on a dev machine and dumps it. On the server,
+  `ops/demo/reset.sh`, run nightly by host cron, stops what holds a connection, drops the
+  database, restores the dump (DBOS's tables included) and runs `migrate`.
+  - Rejected: re-seeding on the server every night, which needs WeasyPrint, Pango and
+    Augraphy in a server image only for the demo; `pg_restore --clean`, which leaves behind
+    tables a newer migration added, so the next `migrate` fails.
+- **Password checks fit the API's memory (fix to D28).** Two wrong sign-ins at once
+  crashed the API: scrypt at N=2^17 needs 128 MiB per check, and the container has 192 MiB.
+  It now uses OWASP's equivalent N=2^14, r=8, p=5 (16 MiB, same work), and checks run on a
+  two-thread pool of their own. A semaphore wasn't enough: glibc keeps each thread's freed
+  buffer, and checks spread over FastAPI's 40 threads held up to 40 x 16 MiB. Measured
+  (2026-12-27): 20 sign-ins at once all answered 401, with no restart.
+  - Not changed: the API idles at about 142 MiB of its 192 MiB, so a burst still reaches
+    the limit and swaps about 15 MiB. Raising `mem_limit` is a server-sizing call for the
+    deploy.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |
