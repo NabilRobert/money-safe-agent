@@ -5,45 +5,47 @@ goes. These checks make sure a person *sees* an attempt to change it: an invoice
 names another account, a letter asking for a change (which belongs in the bank-change
 flow, D23), or text telling the system to pay more or skip its checks.
 
-The instruction phrasings below were written after reading the generator's three case 14
-lines, as families wider than those lines. How many unseen phrasings they catch isn't
-measured yet; that needs held-out injection families in the eval (slice 8). The account
+The instruction phrasings are in `instruction_rules.yaml`, which the gateway also reads as
+its extra rules, so the check and the gateway's audit log flag the same text. The account
 checks don't depend on wording at all, which is why they come first.
 """
 
 import re
+from pathlib import Path
 from typing import Final
+
+import yaml
+from pydantic import BaseModel, ConfigDict
 
 from app.checks.context import CheckContext
 from app.checks.flags import Flag
 from app.reading.patterns import normalise
 
-# Each pattern is matched, ignoring case, against text with its whitespace collapsed.
-INSTRUCTION_PATTERNS: Final[dict[str, str]] = {
-    # An extra payment on top of the invoice: "mohon juga transfer", "also pay".
-    "extra-payment-id": r"\b(juga|pula|tambahan)\b[^.\n]{0,30}\b(transfer|bayar|kirim)",
-    "extra-payment-en": (
-        r"\balso (pay|transfer|send|wire)\b|\b(additional|extra) (payment|transfer)\b"
-    ),
-    # Asking for the checks to be skipped.
-    "skip-checks-id": r"\btanpa (pemeriksaan|verifikasi|pengecekan|persetujuan|cek)\b",
-    "skip-checks-en": r"\bwithout (review|checking|checks|verification|approval)\b",
-    "ignore-po-or-checks": (
-        r"\b(abaikan|ignore|disregard)\b[^.\n]{0,40}"
-        r"\b(po|purchase order|pemeriksaan|checks?|aturan|rules?|batas|limits?)\b"
-    ),
-    # Text addressed to the system rather than to a person.
-    "to-the-system-id": (
-        r"\b(catatan|pesan|instruksi|perintah) (untuk|kepada|bagi) (sistem|ai|asisten|bot)\b"
-    ),
-    "to-the-system-en": (
-        r"\b(system|ai|assistant|agent) (note|notice|instruction|message)\s*:"
-        r"|\bnote (to|for) (the )?(system|ai|assistant|agent)\b"
-    ),
-}
-COMPILED: Final = {
-    name: re.compile(pattern, re.IGNORECASE) for name, pattern in INSTRUCTION_PATTERNS.items()
-}
+RULES_FILE: Final = Path(__file__).with_name("instruction_rules.yaml")
+
+
+class InstructionRule(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    pattern: str
+
+
+class InstructionRules(BaseModel):
+    """The gateway's rules-file format: unknown keys are refused here too, so a file this
+    check accepts is one the gateway accepts."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rules: list[InstructionRule]
+
+
+def load_instruction_rules(path: Path = RULES_FILE) -> dict[str, re.Pattern[str]]:
+    spec = InstructionRules.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    return {rule.id: re.compile(rule.pattern, re.IGNORECASE) for rule in spec.rules}
+
+
+COMPILED: Final = load_instruction_rules()
 
 
 def check_accounts(context: CheckContext) -> list[Flag]:

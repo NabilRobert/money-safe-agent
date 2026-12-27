@@ -18,8 +18,8 @@ import pytest
 import uvicorn
 from alembic import command
 from alembic.config import Config
-from fastapi import FastAPI
 from sqlalchemy import create_engine, make_url, text
+from starlette.applications import Starlette
 
 SERVER_START_TIMEOUT_SECONDS = 10.0
 
@@ -60,7 +60,7 @@ def free_port() -> int:
 
 
 @contextmanager
-def serve_in_thread(app: FastAPI) -> Generator[str]:
+def serve_in_thread(app: Starlette) -> Generator[str]:
     """Serve an ASGI app with uvicorn on a background thread; yields its base URL."""
     port = free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))

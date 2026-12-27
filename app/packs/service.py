@@ -2,14 +2,17 @@
 
 from uuid import UUID
 
+import anyio
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agent.runner import run_configured_agent
 from app.db import get_sessionmaker
 from app.packs.drafting import draft_pack
 from app.packs.tables import Document, DocumentRead, Pack
 from app.payouts.tables import Payout
+from app.settings import get_settings
 
 
 class DocumentView(BaseModel):
@@ -31,10 +34,13 @@ class PackView(BaseModel):
 
 
 def draft_and_commit(pack_id: UUID) -> None:
-    """Draft in a session of its own, after the upload's response has gone."""
+    """Draft in a session of its own, after the upload's response has gone. What code
+    couldn't read goes to the agent, when one is configured (settings.agent_enabled)."""
     with get_sessionmaker()() as session:
-        draft_pack(session, pack_id)
+        result = draft_pack(session, pack_id)
         session.commit()
+    if result == "needs_agent" and get_settings().agent_enabled:
+        anyio.run(run_configured_agent, pack_id)
 
 
 def read_pack(session: Session, pack_id: UUID) -> PackView | None:

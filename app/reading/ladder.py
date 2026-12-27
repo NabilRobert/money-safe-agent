@@ -4,7 +4,7 @@ Each document goes down the ladder and stops at the first step that reads it ful
 1. a file seen before (same SHA-256): its stored reading;
 2. a PDF's own text, read by rules;
 3. OCR (Tesseract), read by the same rules; accepted only if its numbers add up;
-4. what is left goes to the agent (slice 4b).
+4. what is left goes to the agent (`app/agent/`), whose reading is stored the same way.
 
 Steps 2 and 3 of 03's ladder (the faktur's QR code and supplier-layout memory) aren't
 built: no public Coretax QR could be checked (open question 3), and layout memory is
@@ -71,12 +71,16 @@ def read_document(session: Session, document: Document) -> Reading:
     if cached is not None:
         fields = MODELS[document.kind].model_validate(cached.fields)
         return Reading(step=STEPS[cached.step], text=cached.text, fields=fields, from_cache=True)
-    reader = READERS[document.kind]
+    step, text = document_text(document)
+    return accept_if_complete(session, document, step, text, READERS[document.kind](text))
+
+
+def document_text(document: Document) -> tuple[ReadStep, str]:
+    """A PDF's own text if it has a text layer, else OCR of the file."""
     text = pdf_text(document.content) if document.media_type == PDF_MEDIA_TYPE else None
     if text is not None:
-        return accept_if_complete(session, document, "pdf_text", text, reader(text))
-    text = ocr_text(document.content, document.media_type)
-    return accept_if_complete(session, document, "ocr", text, reader(text))
+        return "pdf_text", text
+    return "ocr", ocr_text(document.content, document.media_type)
 
 
 def accept_if_complete(

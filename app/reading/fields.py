@@ -7,11 +7,19 @@ as printed, so a supplier's arithmetic error reaches the checks as it is (case 1
 """
 
 from datetime import date
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
-class LineFields(BaseModel):
+class Strict(BaseModel):
+    """Refuses keys it doesn't know. The agent sends readings in these shapes through
+    `draft_payout`, so an account number slipped into one is refused, not dropped quietly."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class LineFields(Strict):
     description: str
     quantity: int
     unit: str
@@ -27,7 +35,13 @@ class AccountMention(BaseModel):
     holder_name: str | None  # None when no "Atas Nama" or "a.n." follows the number.
 
 
-class InvoiceFields(BaseModel):
+class InvoiceDetails(Strict):
+    """Everything an invoice prints except bank accounts: what the agent may report.
+
+    `draft_payout` takes this, not `InvoiceFields`, so the model has no field to put an
+    account number in (D26). Code reads the accounts from the document text itself.
+    """
+
     number: str | None
     issued_on: date | None
     due_on: date | None  # None on a nota, which prints no due date.
@@ -39,9 +53,6 @@ class InvoiceFields(BaseModel):
     ppn: int | None  # None when no PPN line is printed (a supplier that isn't PKP).
     down_payment: int  # 0 when none is deducted.
     total: int | None
-    pay_to: AccountMention | None  # The account the invoice's payment section names.
-    # Account-like numbers printed anywhere else, e.g. in a note asking to "also pay" one.
-    other_account_numbers: list[str]
 
     def missing(self) -> list[str]:
         """The fields drafting needs that weren't read."""
@@ -69,7 +80,16 @@ class InvoiceFields(BaseModel):
         return lines_agree and lines_make_subtotal and total_agrees
 
 
-class FakturFields(BaseModel):
+class InvoiceFields(InvoiceDetails):
+    """An invoice as code read it: its details plus the bank accounts it prints, which the
+    checks compare with the account on file."""
+
+    pay_to: AccountMention | None  # The account the invoice's payment section names.
+    # Account-like numbers printed anywhere else, e.g. in a note asking to "also pay" one.
+    other_account_numbers: list[str]
+
+
+class FakturFields(Strict):
     number: str | None  # 17 digits.
     replaces: str | None  # The faktur this one replaces; None for a normal faktur.
     selling_price: int | None  # "Harga Jual / Penggantian": the invoice's DPP.
@@ -77,7 +97,7 @@ class FakturFields(BaseModel):
     ppn: int | None
 
 
-class CreditNoteFields(BaseModel):
+class CreditNoteFields(Strict):
     number: str | None
     invoice_number: str | None  # The invoice it reduces.
     amount: int | None  # The reduction, PPN included.
@@ -85,3 +105,9 @@ class CreditNoteFields(BaseModel):
 
 class AccountLetterFields(BaseModel):
     new_account: AccountMention | None
+
+
+# The kinds the agent reads, and its readings. An account letter isn't one: code reads it
+# even on the agent's path, since the agent never reports accounts (D26).
+AgentKind = Literal["invoice", "faktur", "credit_note"]
+AgentReading = InvoiceDetails | FakturFields | CreditNoteFields

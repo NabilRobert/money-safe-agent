@@ -32,3 +32,6 @@ node_modules/
 
 # Generated document packs (money-safe-docgen generate); rebuilt from the committed manifest.
 data/
+
+# The gateway config with the agent key's hash (copy of ops/gateway/gateway.example.yaml).
+ops/gateway/gateway.yaml

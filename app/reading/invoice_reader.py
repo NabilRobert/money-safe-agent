@@ -8,7 +8,7 @@ amount"). What isn't found stays None; `ladder.py` decides whether that is enoug
 import re
 from typing import Final
 
-from app.reading.fields import AccountMention, InvoiceFields, LineFields
+from app.reading.fields import AccountMention, InvoiceDetails, InvoiceFields, LineFields
 from app.reading.patterns import (
     ACCOUNT_NUMBER,
     AMOUNT,
@@ -79,6 +79,15 @@ def read_invoice(text: str) -> InvoiceFields:
         pay_to=pay_to,
         other_account_numbers=other_accounts(clean, pay_to),
     )
+
+
+def with_accounts_from(details: InvoiceDetails, text: str) -> InvoiceFields:
+    """Another reader's invoice details (the agent's), with the bank accounts code reads
+    from the same text. The agent never reports an account (D26)."""
+    clean = normalise(text)
+    pay_to = read_pay_to(clean)
+    accounts = {"pay_to": pay_to, "other_account_numbers": other_accounts(clean, pay_to)}
+    return InvoiceFields.model_validate({**details.model_dump(), **accounts})
 
 
 def read_lines(clean: str) -> list[LineFields]:

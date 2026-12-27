@@ -1,6 +1,7 @@
 # Lint, types, schema drift and tests on every push and pull request, against a
-# throwaway Postgres. MONEY_SAFE_REQUIRE_DB turns a missing database into a failure
-# instead of a skip. No secrets and no model calls.
+# throwaway Postgres. MONEY_SAFE_REQUIRE_DB and MONEY_SAFE_REQUIRE_GATEWAY turn a missing
+# database or gateway into a failure instead of a skip. The gateway is installed by uvx
+# from its pinned commit (tests/gateway_support.py). No secrets and no model calls.
 name: CI
 
 on:
@@ -29,6 +30,7 @@ jobs:
           --health-retries 10
     env:
       MONEY_SAFE_REQUIRE_DB: "1"
+      MONEY_SAFE_REQUIRE_GATEWAY: "1"
       MONEY_SAFE_TEST_ADMIN_URL: postgresql://postgres@localhost:55460/postgres
     steps:
       - uses: actions/checkout@v4

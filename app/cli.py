@@ -2,6 +2,7 @@
 
 money-safe migrate
 money-safe worker
+money-safe tools --host 0.0.0.0 --port 8200
 money-safe pending-workflows
 money-safe create-payout --supplier-name "CV Contoh Sinar" ... --drafted-by sari --approved-by budi
 money-safe create-user --username budi --display-name Budi --role approver
@@ -10,6 +11,7 @@ money-safe create-user --username budi --display-name Budi --role approver
 from typing import Annotated
 
 import typer
+import uvicorn
 from alembic import command
 from alembic.config import Config
 from dbos import DBOS
@@ -20,6 +22,7 @@ from app.payouts.hand_entry import HandEnteredPayout, insert_approved_payout
 from app.people.auth import create_user as add_user
 from app.people.tables import Role
 from app.settings import get_settings
+from app.tools.http import create_tools_app
 from app.worker import run_worker
 
 cli = typer.Typer(help="Rupiah supplier payouts that are never paid twice.", no_args_is_help=True)
@@ -37,6 +40,19 @@ def migrate() -> None:
 def worker() -> None:
     """Run payout workflows until stopped."""
     run_worker(get_settings())
+
+
+@cli.command()
+def tools(
+    host: Annotated[str, typer.Option(help="0.0.0.0 inside Docker; loopback otherwise.")] = (
+        "127.0.0.1"
+    ),
+    port: Annotated[int, typer.Option()] = 8200,
+) -> None:
+    """Serve the agent's tools for the gateway (needs TOOLS_KEY)."""
+    settings = get_settings()
+    app = create_tools_app(get_sessionmaker(), settings.tools_key, settings.tools_allowed_hosts)
+    uvicorn.run(app, host=host, port=port)
 
 
 @cli.command("pending-workflows")
