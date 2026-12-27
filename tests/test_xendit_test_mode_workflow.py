@@ -1,5 +1,7 @@
 """Slice 2's workflow tests, run against Xendit's test mode instead of the fake bank, for
-the cases test mode can produce (slice 6, D32).
+the cases test mode can produce (slice 6, D32): a payout paid, and the same payout run
+three times sent and posted once. Test mode's forced failures never finish
+(tests/xendit_test_mode.py), so failures stay with the fake bank.
 
 DBOS runs in this process against a throwaway database, as in test_payout_workflow.py;
 only the provider changes. Test mode sends its webhooks to a URL set in the dashboard,
@@ -18,17 +20,16 @@ from dbos import DBOS, SetWorkflowID, WorkflowHandle
 from sqlalchemy.orm import Session
 
 from app.payouts.hand_entry import insert_approved_payout
-from app.payouts.tables import Payout
 from app.payouts.workflow import pay_payout
 from app.providers.xendit_schemas import TransactionList
 from app.settings import get_settings
 from tests.support import account_balances, example_payout, posted_events
 from tests.xendit_test_mode import (
-    FORCED_FAILURES,
     ORDINARY_ACCOUNT_NUMBER,
     POLL_SECONDS,
     SETTLE_SECONDS,
     TEST_AMOUNT,
+    TEST_BANK_BIC,
     TIMEOUT_SECONDS,
     XENDIT_BASE_URL,
     xendit_key_or_skip,
@@ -36,12 +37,10 @@ from tests.xendit_test_mode import (
 
 PAID = ["reserved", "settled"]
 PAID_BALANCES = {"utang_usaha": TEST_AMOUNT, "kliring_payout": 0, "saldo_provider": -TEST_AMOUNT}
-ATTEMPTS = 3  # The default payout_max_attempts.
-FAILURES = {forced.failure_code: forced for forced in FORCED_FAILURES}
 
 pytestmark = [
     pytest.mark.usefixtures("xendit_provider"),
-    pytest.mark.timeout(ATTEMPTS * SETTLE_SECONDS + 60),
+    pytest.mark.timeout(SETTLE_SECONDS + 60),
 ]
 
 
@@ -66,10 +65,8 @@ def xendit_provider(dbos_launched: None, xendit_key: str) -> Iterator[None]:  # 
     get_settings.cache_clear()
 
 
-def add_payout(session: Session, account_number: str, holder_name: str | None = None) -> UUID:
-    entry = example_payout(TEST_AMOUNT, account_number)
-    if holder_name is not None:
-        entry = replace(entry, account_holder_name=holder_name)
+def add_payout(session: Session) -> UUID:
+    entry = replace(example_payout(TEST_AMOUNT, ORDINARY_ACCOUNT_NUMBER), bank_bic=TEST_BANK_BIC)
     payout_id = insert_approved_payout(session, entry)
     session.commit()
     return payout_id
@@ -93,7 +90,7 @@ def payouts_at_xendit(xendit_key: str, reference_id: str) -> int:
 
 
 def test_approved_payout_is_paid_through_test_mode(session: Session) -> None:
-    payout_id = add_payout(session, ORDINARY_ACCOUNT_NUMBER)
+    payout_id = add_payout(session)
     assert start_payout_workflow(payout_id).get_result() == "succeeded"
     assert posted_events(session, payout_id) == PAID
     assert account_balances(session, payout_id) == PAID_BALANCES
@@ -102,39 +99,8 @@ def test_approved_payout_is_paid_through_test_mode(session: Session) -> None:
 def test_same_payout_run_three_times_is_sent_and_posted_once(
     session: Session, xendit_key: str
 ) -> None:
-    payout_id = add_payout(session, ORDINARY_ACCOUNT_NUMBER)
+    payout_id = add_payout(session)
     handles = [start_payout_workflow(payout_id) for _ in range(3)]
     assert [handle.get_result() for handle in handles] == ["succeeded"] * 3
     assert posted_events(session, payout_id) == PAID
     assert payouts_at_xendit(xendit_key, f"{payout_id}-1") == 1
-
-
-def test_temporary_error_is_retried_until_the_last_attempt_fails(
-    session: Session, xendit_key: str
-) -> None:
-    """Test mode fails this account every time, so each attempt fails under its own key."""
-    forced = FAILURES["TEMPORARY_TRANSFER_ERROR"]
-    payout_id = add_payout(session, forced.account_number)
-    assert start_payout_workflow(payout_id).get_result() == "failed"
-    assert posted_events(session, payout_id) == ["reserved", "released"] * ATTEMPTS
-    for attempt_number in range(1, ATTEMPTS + 1):
-        assert payouts_at_xendit(xendit_key, f"{payout_id}-{attempt_number}") == 1
-
-
-@pytest.mark.parametrize("failure_code", ["REJECTED_BY_CHANNEL", "INVALID_DESTINATION"])
-def test_final_failure_is_not_retried(session: Session, xendit_key: str, failure_code: str) -> None:
-    forced = FAILURES[failure_code]
-    payout_id = add_payout(session, forced.account_number)
-    assert start_payout_workflow(payout_id).get_result() == "failed"
-    assert posted_events(session, payout_id) == ["reserved", "released"]
-    assert payouts_at_xendit(xendit_key, f"{payout_id}-2") == 0
-
-
-def test_sanctions_screening_stop_goes_to_a_person(session: Session) -> None:
-    forced = FAILURES["SLS_RECIPIENT"]
-    payout_id = add_payout(session, forced.account_number, forced.holder_name)
-    assert start_payout_workflow(payout_id).get_result() == "manual_review"
-    reason = session.get_one(Payout, payout_id).review_reason
-    assert reason is not None
-    assert reason.startswith("sanctions screening stopped it (SLS_RECIPIENT)")
-    assert posted_events(session, payout_id) == ["reserved"]

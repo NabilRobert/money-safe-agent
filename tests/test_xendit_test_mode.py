@@ -15,10 +15,8 @@ import pytest
 from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import ProviderError
 from tests.xendit_test_mode import (
-    FORCED_FAILURES,
     SETTLE_SECONDS,
     TEST_AMOUNT,
-    ForcedFailure,
     client_settings,
     new_reference_id,
     payout_request,
@@ -92,14 +90,14 @@ def test_payout_is_found_by_its_reference_id(client: XenditClient) -> None:
     assert found == created.payout_id
 
 
+def test_settled_payout_is_still_found_by_its_reference_id(client: XenditClient) -> None:
+    """Test mode reports a settled payout's transaction as SUCCESSFUL, which the docs don't
+    list; the lookup must still read it, or a retry after settling would crash."""
+    reference_id = new_reference_id()
+    created = client.create_payout(payout_request(reference_id), idempotency_key=reference_id)
+    assert wait_for_final(client, created.payout_id).status == "SUCCEEDED"
+    assert client.find_payout_id(reference_id) == created.payout_id
+
+
 def test_unknown_reference_id_finds_nothing(client: XenditClient) -> None:
     assert client.find_payout_id(f"never-sent-{uuid.uuid4()}") is None
-
-
-@pytest.mark.parametrize("forced", FORCED_FAILURES, ids=lambda forced: forced.failure_code)
-def test_magic_account_fails_with_its_code(client: XenditClient, forced: ForcedFailure) -> None:
-    reference_id = new_reference_id()
-    request = payout_request(reference_id, forced.account_number, forced.holder_name)
-    created = client.create_payout(request, idempotency_key=reference_id)
-    final = wait_for_final(client, created.payout_id)
-    assert (final.status, final.failure_code) == ("FAILED", forced.failure_code)

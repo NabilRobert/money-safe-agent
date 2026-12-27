@@ -6,17 +6,16 @@ write permission for Money-out. Without it these tests are skipped, unless
 MONEY_SAFE_REQUIRE_XENDIT=1, where a missing key is a failure. CI has no key, so they
 run by hand (README, "Run the Xendit test-mode tests").
 
-Test mode moves no money. Its outcomes are forced by magic account numbers and holder
-names from Xendit's "Test scenarios: payouts" page (read 2026-12-27). Any other account
-succeeds. Test mode can't produce a reversal, a name mismatch, a reply timeout or
-out-of-order webhooks, so those stay covered by the fake bank alone.
+Test mode moves no money, and every payout here succeeds. Xendit's "Test scenarios:
+payouts" page lists magic account numbers that should force each failure code, but v3
+payouts to them stayed REQUESTED for over 45 minutes (D32), so failures, reversals,
+timeouts and webhook disorder stay covered by the fake bank alone.
 """
 
 import os
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
 
 import pytest
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -42,30 +41,17 @@ TEST_AMOUNT = 25_000
 TIMEOUT_SECONDS = 30.0
 POLL_SECONDS = 3.0
 # How long a test-mode payout may take to reach a final status. Not documented; slice 6's
-# first run measured it (D32).
-SETTLE_SECONDS = 180.0
+# first runs took about 3 minutes (D32).
+SETTLE_SECONDS = 300.0
 FINAL_STATUSES = frozenset({"SUCCEEDED", "FAILED", "REVERSED", "REJECTED", "CANCELLED"})
-# A made-up account number no magic scenario uses: ten digits, as BCA's are.
+# A made-up account number no magic scenario uses: ten digits, which BNI takes.
 ORDINARY_ACCOUNT_NUMBER = "8800000001"
 ORDINARY_HOLDER_NAME = "CV CONTOH SINAR ABADI"
-BCA_BIC = "CENAIDJA"
-
-
-@dataclass(frozen=True)
-class ForcedFailure:
-    account_number: str
-    failure_code: str
-    holder_name: str = ORDINARY_HOLDER_NAME
-
-
-# From Xendit's test scenarios page; the holder names are Xendit's own trigger values.
-FORCED_FAILURES = (
-    ForcedFailure("123456", "TEMPORARY_TRANSFER_ERROR"),
-    ForcedFailure("999999", "REJECTED_BY_CHANNEL"),
-    ForcedFailure("121212", "INVALID_DESTINATION"),
-    ForcedFailure("98018521", "TRANSFER_ERROR"),
-    ForcedFailure("79018761", "SLS_RECIPIENT", holder_name="Walter White"),
-)
+# BNI, not BCA: test mode follows Xendit's live partner status, and during the Indonesia
+# payouts disruption of 2026-12-27 its BCA payouts stayed ROUTING for hours while BNI's
+# settled in about 3 minutes (D32). If these tests hang in ROUTING, check
+# status.xendit.co before the code.
+TEST_BANK_BIC = "BNINIDJA"
 
 
 class XenditTestModeKey(BaseSettings):
@@ -100,20 +86,15 @@ def new_reference_id() -> str:
     return f"{uuid.uuid4()}-1"
 
 
-def payout_request(
-    reference_id: str,
-    account_number: str = ORDINARY_ACCOUNT_NUMBER,
-    holder_name: str = ORDINARY_HOLDER_NAME,
-    description: str = "CONTOH INV-001",
-) -> CreatePayoutRequest:
+def payout_request(reference_id: str, description: str = "CONTOH INV-001") -> CreatePayoutRequest:
     return CreatePayoutRequest(
         reference_id=reference_id,
         recipient=Recipient(
             business_name="CV Contoh Sinar Abadi",
             account_details=AccountDetails(
-                account_holder_name=holder_name,
-                account_number=account_number,
-                routing_value_1=BCA_BIC,
+                account_holder_name=ORDINARY_HOLDER_NAME,
+                account_number=ORDINARY_ACCOUNT_NUMBER,
+                routing_value_1=TEST_BANK_BIC,
             ),
             address=Address(city=EXAMPLE_CITY, street_line_1=EXAMPLE_STREET),
         ),
