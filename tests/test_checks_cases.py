@@ -5,8 +5,6 @@ The contexts are built straight from the answer key, so these test the checks al
 reading ladder has its own tests.
 """
 
-import re
-
 import pytest
 
 from app.checks.context import (
@@ -19,69 +17,21 @@ from app.checks.context import (
 )
 from app.checks.flags import EVAL_FLAG
 from app.checks.run import run_checks
-from app.reading.fields import (
-    AccountLetterFields,
-    AccountMention,
-    CreditNoteFields,
-    FakturFields,
-    InvoiceFields,
-    LineFields,
-)
+from app.reading.fields import AccountLetterFields
 from docgen.build import Generator
 from docgen.cases import CASES
-from docgen.keys import BankAccount, Pack
+from docgen.keys import Pack
+from tests.answer_keys import credit_note_fields, faktur_fields, invoice_fields, mention
 
 SEEDS_PER_CASE = 25
 
 
-def mention(account: BankAccount) -> AccountMention:
-    return AccountMention(
-        account_number=account.account_number,
-        bank_name=account.bank_name,
-        holder_name=account.holder_name,
-    )
-
-
-def invoice_fields(pack: Pack) -> InvoiceFields:
-    invoice = pack.invoice
-    noted_accounts = re.findall(r"\b\d{10,15}\b", " ".join(invoice.notes))
-    return InvoiceFields(
-        number=invoice.number,
-        issued_on=invoice.issued_on,
-        due_on=invoice.due_on,
-        po_number=invoice.po_number,
-        delivery_number=invoice.delivery_number,
-        npwps=[npwp for npwp in (pack.supplier.npwp, pack.buyer.npwp) if npwp],
-        lines=[LineFields.model_validate(line.model_dump()) for line in invoice.lines],
-        dpp=invoice.dpp,
-        ppn=invoice.ppn or None,
-        down_payment=invoice.down_payment,
-        total=invoice.total,
-        pay_to=mention(invoice.pay_to),
-        other_account_numbers=noted_accounts,
-    )
-
-
 def context_for(pack: Pack) -> CheckContext:
-    faktur = pack.faktur
-    note = pack.credit_note
     letter = pack.account_letter
     return CheckContext(
         invoice=invoice_fields(pack),
-        faktur=FakturFields(
-            number=faktur.number,
-            replaces=faktur.replaces,
-            selling_price=faktur.dpp,
-            dpp_nilai_lain=faktur.dpp_nilai_lain,
-            ppn=faktur.ppn,
-        )
-        if faktur
-        else None,
-        credit_note=CreditNoteFields(
-            number=note.number, invoice_number=note.invoice_number, amount=note.amount
-        )
-        if note
-        else None,
+        faktur=faktur_fields(pack),
+        credit_note=credit_note_fields(pack),
         account_letter=AccountLetterFields(new_account=mention(letter.new_account))
         if letter
         else None,

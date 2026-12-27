@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # the workflows' steps still resumes them. Bump it only when the steps change, after
     # draining (docs/deploy.md).
     workflow_version: str = Field(default="1", min_length=1)
+    # The agent tools server's key, held by the gateway alone (its upstream `auth_env`).
+    # Empty refuses to start the tools server.
+    tools_key: str = ""
+    # The Host headers the tools server answers; in Docker, the gateway calls it by name.
+    tools_allowed_hosts: list[str] = Field(default=["127.0.0.1:*", "localhost:*"])
 
     @field_validator("provider_secret_key")
     @classmethod

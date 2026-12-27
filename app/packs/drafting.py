@@ -24,7 +24,7 @@ from app.packs.records import (
     received_lines,
     supplier_record,
 )
-from app.packs.tables import Document, Pack, PackStatus
+from app.packs.tables import Document, DocumentRead, Pack, PackStatus
 from app.payouts.tables import Payout, PayoutFlag
 from app.reading.fields import AccountLetterFields, CreditNoteFields, FakturFields, InvoiceFields
 from app.reading.ladder import UNREAD_KINDS, Reading, read_document
@@ -74,6 +74,17 @@ def draft_pack(session: Session, pack_id: UUID) -> DraftResult:
     payout = write_payout(session, pack, supplier, collected.invoice, outcome)
     set_status(pack, "drafted", None)
     return "flagged" if payout.status == "flagged" else "drafted"
+
+
+def unread_documents(session: Session, pack_id: UUID) -> list[Document]:
+    """The pack's documents that need reading and have no stored reading yet: what the
+    agent reads. A document code read fully has its reading stored, so it isn't here."""
+    documents = session.scalars(select(Document).where(Document.pack_id == pack_id))
+    return [
+        document
+        for document in documents
+        if document.kind not in UNREAD_KINDS and session.get(DocumentRead, document.sha256) is None
+    ]
 
 
 def set_status[Status: PackStatus](pack: Pack, status: Status, reason: str | None) -> Status:
