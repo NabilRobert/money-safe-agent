@@ -1,0 +1,8 @@
+# Used only by ops/demo/make-snapshot.sh, under a compose project of its own: publishes
+# the throwaway seed database on a free loopback port so the seeder on this machine can
+# reach it. The database image stays the one pinned in compose.yaml, so the dump and the
+# server's restore use the same Postgres.
+services:
+  db:
+    ports:
+      - "127.0.0.1::5432"
