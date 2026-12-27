@@ -11,9 +11,14 @@ dependencies = [
     "dbos==3.9.0",
     "fastapi==0.168.5",
     "httpx==0.29.0",
+    "pdfplumber==0.11.11",
     "psycopg[binary]==3.3.11",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
+    # Rasterises a scanned PDF's pages for OCR; pdfplumber depends on it too.
+    "pypdfium2==5.16.0",
+    # Code reads documents before any model call (D21): PDF text, then OCR for scans.
+    "pytesseract==0.3.13",
     "sqlalchemy==2.1.10",
     "typer==0.29.5",
     "uvicorn==0.58.0",
@@ -35,7 +40,6 @@ dev = [
     # FastAPI's TestClient runs on httpx2; the app itself uses httpx.
     "httpx2==2.18.2",
     "hypothesis==6.179.0",
-    "pdfplumber==0.11.11",
     "pyright==1.1.414",
     "pytest==9.2.0",
     "pytest-timeout==2.4.0",
@@ -47,7 +51,6 @@ docgen = [
     "faker==40.83.0",
     "jinja2==3.1.6",
     "num2words==0.5.14",
-    "pypdfium2==5.16.0",
     "weasyprint==70.0",
 ]
 
