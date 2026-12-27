@@ -7,10 +7,8 @@ from uuid import UUID
 import httpx
 import pytest
 from dbos import DBOS, SetWorkflowID, WorkflowHandle
-from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.api.main import api
 from app.payouts.attempts import open_attempt
 from app.payouts.tables import Payout
 from app.payouts.workflow import (
@@ -23,7 +21,13 @@ from app.payouts.workflow import (
 from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import Payout as ProviderPayout
 from app.settings import get_settings
-from tests.support import EXAMPLE_AMOUNT, account_balances, add_approved_payout, posted_events
+from tests.support import (
+    EXAMPLE_AMOUNT,
+    account_balances,
+    add_approved_payout,
+    posted_events,
+    signed_in_client,
+)
 
 pytestmark = pytest.mark.usefixtures("dbos_launched")
 
@@ -54,7 +58,7 @@ def test_approved_payout_is_paid_end_to_end(session: Session) -> None:
     assert start_payout_workflow(payout_id).get_result() == "succeeded"
     assert posted_events(session, payout_id) == ["reserved", "settled"]
     assert account_balances(session, payout_id) == PAID_BALANCES
-    view = TestClient(api).get(f"/v1/payouts/{payout_id}").json()
+    view = signed_in_client(session, "reader").get(f"/v1/payouts/{payout_id}").json()
     assert view["status"] == "succeeded"
     assert [entry["event"] for entry in view["ledger_entries"]] == ["reserved", "settled"]
 

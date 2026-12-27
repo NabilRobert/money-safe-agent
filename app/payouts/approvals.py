@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.payouts.states import can_move
-from app.payouts.tables import Payout, PayoutDecision, PayoutFlag
+from app.payouts.tables import Payout, PayoutDecision, PayoutFlag, PayoutStatus
 from app.people.tables import User
 from app.refusal import Refusal
 from app.suppliers.tables import Supplier
@@ -40,22 +40,24 @@ def open_flag_count(session: Session, payout_id: UUID) -> int:
     return session.scalar(query) or 0
 
 
-def replayed_decision(session: Session, key: str | None, payout_id: UUID) -> PayoutDecision | None:
+def replayed_decision(
+    session: Session, key: str | None, payout_id: UUID, decision: PayoutStatus
+) -> PayoutDecision | None:
     """The decision an earlier request with this Idempotency-Key made, if any."""
     if key is None:
         return None
     earlier = session.scalars(
         select(PayoutDecision).where(PayoutDecision.idempotency_key == key)
     ).first()
-    if earlier is not None and earlier.payout_id != payout_id:
-        raise Refusal(409, "Idempotency key reused", "That key was used for another payout.")
+    if earlier is not None and (earlier.payout_id, earlier.decision) != (payout_id, decision):
+        raise Refusal(409, "Idempotency key reused", "That key was used for another request.")
     return earlier
 
 
 def approve(
     session: Session, payout_id: UUID, approver: User, key: str | None, draft_version: int
 ) -> PayoutDecision:
-    earlier = replayed_decision(session, key, payout_id)
+    earlier = replayed_decision(session, key, payout_id, "approved")
     if earlier is not None:
         return earlier
     payout = locked_payout(session, payout_id)
@@ -104,7 +106,7 @@ def refuse_if_account_changed(supplier: Supplier, payout: Payout) -> None:
 def reject(
     session: Session, payout_id: UUID, person: User, reason: str, key: str | None
 ) -> PayoutDecision:
-    earlier = replayed_decision(session, key, payout_id)
+    earlier = replayed_decision(session, key, payout_id, "rejected")
     if earlier is not None:
         return earlier
     if not reason.strip():

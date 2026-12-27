@@ -1,4 +1,4 @@
-"""The HTTP API in slice 1: read routes, health checks, errors and the provider webhook."""
+"""The HTTP API: read routes behind sign-in, health checks, errors and the provider webhook."""
 
 from uuid import UUID, uuid4
 
@@ -12,7 +12,7 @@ from app.payouts.attempts import open_attempt
 from app.providers.tables import ProviderEvent
 from app.providers.xendit_schemas import Payout, PayoutWebhookEvent
 from tests.conftest import TEST_CALLBACK_TOKEN
-from tests.support import EXAMPLE_AMOUNT, add_approved_payout
+from tests.support import EXAMPLE_AMOUNT, add_approved_payout, signed_in_client
 
 pytestmark = pytest.mark.usefixtures("dbos_launched")
 
@@ -85,8 +85,8 @@ def test_unreadable_webhook_is_refused() -> None:
     assert post_webhook('{"event": "v3_payout.succeeded"}') == 400
 
 
-def test_unknown_payout_is_a_problem_response() -> None:
-    response = TestClient(api).get(f"/v1/payouts/{uuid4()}")
+def test_unknown_payout_is_a_problem_response(session: Session) -> None:
+    response = signed_in_client(session, "reader").get(f"/v1/payouts/{uuid4()}")
     assert response.status_code == 404
     assert response.headers["content-type"] == "application/problem+json"
     assert "check the id" in response.json()["detail"]
@@ -94,12 +94,19 @@ def test_unknown_payout_is_a_problem_response() -> None:
 
 def test_ledger_entries_route_lists_entries_with_lines(session: Session) -> None:
     payout_id, _reference_id = open_reference(session)
-    entries = TestClient(api).get("/v1/ledger/entries", params={"payout_id": str(payout_id)}).json()
+    client = signed_in_client(session, "reader")
+    entries = client.get("/v1/ledger/entries", params={"payout_id": str(payout_id)}).json()
     assert [entry["event"] for entry in entries] == ["reserved"]
     assert [line["account_code"] for line in entries[0]["lines"]] == [
         "utang_usaha",
         "kliring_payout",
     ]
+
+
+def test_v1_routes_need_a_signed_in_user() -> None:
+    response = TestClient(api).get(f"/v1/payouts/{uuid4()}")
+    assert response.status_code == 401
+    assert "POST /v1/sessions" in response.json()["detail"]
 
 
 def test_readyz_checks_the_database() -> None:

@@ -1,19 +1,105 @@
-"""Payout routes (docs/api.md). Slice 1: read one payout."""
+"""Payout routes (docs/api.md, "Payouts"): the queue, one payout, and the decisions on
+it. Each decision is a record created by POST; no route edits a status directly.
 
+An approval queues the payout workflow after it commits. A retried approval with the
+same Idempotency-Key queues it again, which is harmless: the workflow id is fixed per
+payout, so DBOS runs it once.
+"""
+
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Header, status
+from pydantic import BaseModel, Field
 
 from app.api.dependencies import SessionDependency
 from app.api.problems import ProblemError
-from app.payouts.service import PayoutView, read_payout
+from app.api.signed_in import CurrentUser
+from app.payouts.approvals import approve, reject, resolve_flag
+from app.payouts.dbos_client import enqueue_payout
+from app.payouts.service import (
+    DecisionView,
+    PayoutSummary,
+    PayoutView,
+    list_decisions,
+    list_payouts,
+    read_payout,
+)
+from app.payouts.tables import PayoutStatus
 
 router = APIRouter(prefix="/v1/payouts", tags=["payouts"])
 
+IdempotencyKey = Annotated[str | None, Header(max_length=200)]
+
+
+class Approval(BaseModel):
+    draft_version: int  # The version the approver reviewed; a newer draft is refused.
+
+
+class Rejection(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class Resolution(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
+
+
+@router.get("")
+def get_queue(
+    session: SessionDependency, _user: CurrentUser, status: PayoutStatus | None = None
+) -> list[PayoutSummary]:
+    return list_payouts(session, status)
+
 
 @router.get("/{payout_id}")
-def get_payout(payout_id: UUID, session: SessionDependency) -> PayoutView:
+def get_payout(payout_id: UUID, session: SessionDependency, _user: CurrentUser) -> PayoutView:
     payout = read_payout(session, payout_id)
     if payout is None:
         raise ProblemError(404, "Payout not found", f"No payout has id {payout_id}: check the id.")
     return payout
+
+
+@router.post("/{payout_id}/approvals", status_code=status.HTTP_201_CREATED)
+def create_approval(
+    payout_id: UUID,
+    body: Approval,
+    session: SessionDependency,
+    user: CurrentUser,
+    idempotency_key: IdempotencyKey = None,
+) -> DecisionView:
+    decision = approve(session, payout_id, user, idempotency_key, body.draft_version)
+    session.commit()
+    if decision.decision == "approved":
+        enqueue_payout(payout_id)
+    return DecisionView.model_validate(decision, from_attributes=True)
+
+
+@router.get("/{payout_id}/approvals")
+def get_decisions(
+    payout_id: UUID, session: SessionDependency, _user: CurrentUser
+) -> list[DecisionView]:
+    return list_decisions(session, payout_id)
+
+
+@router.post("/{payout_id}/rejections", status_code=status.HTTP_201_CREATED)
+def create_rejection(
+    payout_id: UUID,
+    body: Rejection,
+    session: SessionDependency,
+    user: CurrentUser,
+    idempotency_key: IdempotencyKey = None,
+) -> DecisionView:
+    decision = reject(session, payout_id, user, body.reason, idempotency_key)
+    session.commit()
+    return DecisionView.model_validate(decision, from_attributes=True)
+
+
+@router.post("/{payout_id}/flags/{flag_id}/resolutions", status_code=status.HTTP_201_CREATED)
+def create_resolution(
+    payout_id: UUID, flag_id: int, body: Resolution, session: SessionDependency, user: CurrentUser
+) -> PayoutView:
+    resolve_flag(session, payout_id, flag_id, user, body.note)
+    session.commit()
+    view = read_payout(session, payout_id)
+    assert view is not None  # resolve_flag found it.
+    return view

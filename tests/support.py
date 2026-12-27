@@ -9,18 +9,23 @@ import uuid
 from uuid import UUID
 
 import httpx
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.main import api
 from app.ledger.tables import EntryLine, JournalEntry
 from app.payouts.hand_entry import HandEnteredPayout, insert_approved_payout
 from app.payouts.tables import Payout
+from app.people.auth import create_user
+from app.people.tables import Role, User
 
 # The worked example in 02, §2: Rp11.100.000 invoiced, Rp200.000 PPh 23 withheld.
 EXAMPLE_AMOUNT = 10_900_000
 EXAMPLE_ACCOUNT_NUMBER = "0000123456"
 EXAMPLE_HOLDER_NAME = "CV CONTOH SINAR ABADI"
 ACCOUNT_NUMBER_DIGITS = 10
+TEST_PASSWORD = "test-password-not-a-secret"
 
 
 def example_payout(
@@ -119,3 +124,15 @@ def posted_events(session: Session, payout_id: UUID) -> list[str]:
             .order_by(JournalEntry.id)
         )
     )
+
+
+def signed_in_client(session: Session, username: str, role: Role = "approver") -> TestClient:
+    """An API client signed in through POST /v1/sessions as this user, made if missing."""
+    if session.get(User, username) is None:
+        create_user(session, username, username.title(), role, TEST_PASSWORD)
+        session.commit()
+    client = TestClient(api)
+    response = client.post("/v1/sessions", json={"username": username, "password": TEST_PASSWORD})
+    response.raise_for_status()
+    client.headers["Authorization"] = f"Bearer {response.json()['token']}"
+    return client

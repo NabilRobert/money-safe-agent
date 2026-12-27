@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session
 
 from app.packs.tables import Document, DocumentKind, Pack
 
-ACCEPTED_MEDIA_TYPES: Final = frozenset({"application/pdf", "image/png", "image/jpeg"})
+# The accepted types by the bytes each file format starts with. The type is taken from
+# the bytes, never from the client's Content-Type, so a script can't pass as a PDF.
+MAGIC_BYTES: Final = {
+    b"%PDF-": "application/pdf",
+    b"\x89PNG\r\n\x1a\n": "image/png",
+    b"\xff\xd8\xff": "image/jpeg",
+}
 # A phone photo of an invoice is a few MB; a 60-page PDF is well under this.
 MAX_FILE_BYTES: Final = 10 * 1024 * 1024
 MAX_FILES: Final = 10
@@ -31,6 +37,14 @@ class PackRefused(ValueError):
     """The pack can't be taken in; the message says what to fix."""
 
 
+def media_type_of(content: bytes) -> str | None:
+    """The file's type from its first bytes; None if it isn't a PDF, PNG or JPEG."""
+    for magic, media_type in MAGIC_BYTES.items():
+        if content.startswith(magic):
+            return media_type
+    return None
+
+
 def check_files(files: list[UploadedFile]) -> None:
     if not 1 <= len(files) <= MAX_FILES:
         raise PackRefused(f"A pack has 1 to {MAX_FILES} files; this one has {len(files)}.")
@@ -38,12 +52,10 @@ def check_files(files: list[UploadedFile]) -> None:
     if invoices != 1:
         raise PackRefused(f"A pack needs exactly one invoice; this one has {invoices}.")
     for file in files:
-        if file.media_type not in ACCEPTED_MEDIA_TYPES:
-            raise PackRefused(
-                f"{file.filename} is {file.media_type}: send a PDF, PNG or JPEG instead."
-            )
         if not 0 < len(file.content) <= MAX_FILE_BYTES:
             raise PackRefused(f"{file.filename} is empty or over {MAX_FILE_BYTES // 2**20} MB.")
+        if media_type_of(file.content) != file.media_type:
+            raise PackRefused(f"{file.filename} isn't a PDF, PNG or JPEG: send one of those.")
 
 
 def store_pack(session: Session, submitted_by: str, files: list[UploadedFile]) -> Pack:
