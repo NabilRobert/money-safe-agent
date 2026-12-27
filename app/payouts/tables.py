@@ -78,11 +78,14 @@ class Payout(Base):
     approved_by: Mapped[str | None] = mapped_column(Text)
     # Why the payout is in manual_review; None when it never went there.
     review_reason: Mapped[str | None] = mapped_column(Text)
-    # These four are None for a hand-entered payout, which has no pack or supplier record.
+    # These five are None for a hand-entered payout, which has no pack or supplier record.
     supplier_id: Mapped[UUID | None] = mapped_column(ForeignKey("suppliers.id"))
     pack_id: Mapped[UUID | None] = mapped_column(ForeignKey("packs.id"), unique=True)
     invoice_number: Mapped[str | None] = mapped_column(Text)
     normalised_invoice_number: Mapped[str | None] = mapped_column(Text)
+    # The total the invoice printed, before any credit note or withholding: what a re-sent
+    # copy of the same invoice would print, for the duplicate check (D24).
+    invoice_total: Mapped[int | None] = mapped_column(BigInteger)
     # PPh 23 the buyer keeps and deposits with the tax office; 0 for goods.
     withholding: Mapped[int] = mapped_column(BigInteger, server_default="0")
     # Goes up each time the draft changes, so an approval names the version it saw.

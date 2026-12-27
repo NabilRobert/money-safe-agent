@@ -52,6 +52,14 @@ EVAL_FLAG: Final[dict[FlagCode, str | None]] = {
 }
 
 
+def eval_flag_of(code: str) -> str | None:
+    """The eval flag a stored flag code rolls up to; None for a code with no eval case."""
+    for known, eval_flag in EVAL_FLAG.items():
+        if known == code:
+            return eval_flag
+    return None
+
+
 @dataclass(frozen=True)
 class Flag:
     code: FlagCode

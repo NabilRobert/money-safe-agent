@@ -320,6 +320,7 @@ def upgrade() -> None:
     op.add_column("payouts", sa.Column("pack_id", sa.Uuid(), nullable=True))
     op.add_column("payouts", sa.Column("invoice_number", sa.Text(), nullable=True))
     op.add_column("payouts", sa.Column("normalised_invoice_number", sa.Text(), nullable=True))
+    op.add_column("payouts", sa.Column("invoice_total", sa.BigInteger(), nullable=True))
     op.add_column(
         "payouts", sa.Column("withholding", sa.BigInteger(), server_default="0", nullable=False)
     )
@@ -339,6 +340,7 @@ def downgrade() -> None:
     op.drop_constraint("payouts_pack_id_key", "payouts", type_="unique")
     op.drop_column("payouts", "draft_version")
     op.drop_column("payouts", "withholding")
+    op.drop_column("payouts", "invoice_total")
     op.drop_column("payouts", "normalised_invoice_number")
     op.drop_column("payouts", "invoice_number")
     op.drop_column("payouts", "pack_id")
