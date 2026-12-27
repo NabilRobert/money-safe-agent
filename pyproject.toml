@@ -11,6 +11,14 @@ dependencies = [
     "dbos==3.9.0",
     "fastapi==0.168.5",
     "httpx==0.29.0",
+    # The agent's loop (D5); its nodes call the openai SDK directly, not LangChain's models.
+    "langgraph==1.3.6",
+    # The agent tools server and the agent's client to it, behind the gateway (D10).
+    "mcp==2.4.1",
+    # The model client, pointed at an OpenAI-compatible endpoint (D5).
+    "openai==3.76.1",
+    # Reads the instruction rules file, which is in the gateway's YAML format.
+    "pyyaml==6.0.5",
     "pdfplumber==0.11.11",
     "psycopg[binary]==3.3.11",
     "pydantic==2.14.4",
