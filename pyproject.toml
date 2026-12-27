@@ -78,6 +78,11 @@ max-complexity = 10
 # S311: the generator's randomness is seeded on purpose, so a seed rebuilds the same packs.
 "docgen/**" = ["S311"]
 "tests/test_docgen_*.py" = ["S105", "S106", "S311"]
+# Yosan's amount parser and its tests, copied as they are (D11) so a diff against upstream
+# shows only the import paths; upstream wraps docstrings at 120 columns.
+"app/parsing/*.py" = ["E501"]
+# RUF001: the refusal tests feed look-alike digits, dashes and spaces on purpose.
+"tests/test_parsing_*.py" = ["E501", "RUF001"]
 
 [tool.pyright]
 include = ["app", "fakebank", "docgen", "tests", "migrations"]
