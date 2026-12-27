@@ -7,18 +7,19 @@ double-entry ledger the database itself keeps balanced, and nightly reconciliati
 **The claim it proves:** no payout is ever paid twice, lost or booked wrong, even when a
 step fails partway.
 
-Status: **slice 4 of 8: packs in, drafted (by code, or the agent where code can't read),
-approved, paid.** A person uploads a supplier's pack; code reads it (PDF text, then OCR),
-checks it against the buyer's PO, receipt and payment history, and drafts a payout to the
-account on file, flagged where a check fails. What code can't read goes to an AI agent
-that reaches the data only through six narrow tools behind
+Status: **slice 5 of 8, first branch: the approval screen.** A person uploads a supplier's
+pack; code reads it (PDF text, then OCR), checks it against the buyer's PO, receipt and
+payment history, and drafts a payout to the account on file, flagged where a check fails.
+On one page, a second person sees the draft, each flag with its reason and the source
+document beside it, clears the flags and approves. What code can't read goes to an AI
+agent that reaches the data only through six narrow tools behind
 [mcp-security-gateway](https://github.com/NabilRobert/mcp-security-gateway): deny by
 default, every document scanned for injected instructions, every call in an audit log. The
-agent's `draft_payout` has no account field, and code checks whatever it hands back. A
-second person approves, and the durable workflow pays it at a fake bank and books it in a
-double-entry ledger that stays balanced through every failure the fake bank can throw,
-including a worker killed mid-payout (`ops/crash-demo.sh`). No model has been called yet:
-the tests use a scripted stand-in, and each paid run is approved first.
+agent's `draft_payout` has no account field, and code checks whatever it hands back. Once
+approved, the durable workflow pays it at a fake bank and books it in a double-entry
+ledger that stays balanced through every failure the fake bank can throw, including a
+worker killed mid-payout (`ops/crash-demo.sh`). No model has been called yet: the tests
+use a scripted stand-in, and each paid run is approved first.
 Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
 All data is synthetic, and money moves only in a fake bank or Xendit test mode.
@@ -40,9 +41,10 @@ docker compose run --rm worker money-safe create-user --username sari --display-
 docker compose run --rm worker money-safe create-user --username budi --display-name Budi --role approver
 ```
 
-Then sign in as Sari with `POST /v1/sessions`, upload a pack with `POST /v1/packs`, and
-approve its payout as Budi with `POST /v1/payouts/<id>/approvals`; `/docs` serves the
-OpenAPI page to try them in. A pack is drafted only for a supplier whose records (PO,
+Then sign in as Sari with `POST /v1/sessions` and upload a pack with `POST /v1/packs`
+(`/docs` serves the OpenAPI page to try them in). Open the approval screen at the address
+in `APP_PUBLISH` (http://127.0.0.1:8020 by default), sign in as Budi, clear any flags and
+approve. A pack is drafted only for a supplier whose records (PO,
 receipt, account on file) are in the database: `tests/test_end_to_end.py` loads a
 generated pack's records with `docgen/seed.py` and runs this whole path, and the demo
 slice adds a one-command seed for the stack. Open `/v1/payouts/<id>` to watch a payout go
@@ -88,6 +90,12 @@ uv run --env-file docgen/macos.env money-safe-docgen generate
 The gateway tests start the real gateway, installed by `uvx` from its pinned commit; they
 skip if it can't start, unless `MONEY_SAFE_REQUIRE_GATEWAY=1` (as in CI).
 
+The approval screen has its own checks (types, lint, format, tests, build), with Node 24:
+
+```bash
+cd web && npm ci && npm run check
+```
+
 CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) and
 `alembic check` ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
@@ -95,7 +103,8 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 
 | Folder | What it does |
 |---|---|
-| `app/packs/` | Taking a pack in (`intake.py`), finding the buyer's records (`records.py`), drafting the payout (`drafting.py`) |
+| `web/` | The approval screen (Vue 3): the page (`src/pages/ApprovalPage.vue`), its parts (`src/components/`), the API calls and rules (`src/lib/`), its words (`src/i18n/en.ts`) |
+| `app/packs/` | Taking a pack in (`intake.py`), finding the buyer's records (`records.py`), drafting the payout (`drafting.py`), pages drawn for the screen (`pages.py`) |
 | `app/agent/` | The agent: which documents it reads (`runner.py`), the LangGraph graph (`graph.py`), the model call (`reader.py`), its client to the gateway (`tools_client.py`) |
 | `app/tools/` | The agent's six tools as an MCP server (`server.py`), their lookups and `draft_payout` (`lookups.py`, `drafting.py`), served for the gateway only (`http.py`) |
 | `app/reading/` | Reading documents in code: PDF text and OCR (`text.py`), the ladder (`ladder.py`), label patterns into fields |
@@ -105,7 +114,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `app/suppliers/`, `app/purchasing/`, `app/people/` | Supplier records and bank changes; POs, receipts and paid invoices; users and sign-in |
 | `app/ledger/` | The double-entry tables and `post_payout_entry` |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
-| `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)) |
+| `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)); serves the built screen at `/` (`screen.py`) |
 | `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `tools`, `create-user`, `create-payout`, `pending-workflows` |
 | `migrations/` | Alembic; the first migration holds the ledger's database rules |
 | `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |
@@ -119,7 +128,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `docs/generator.md` | How a document pack is made, case by case, and where to change it |
 | `docs/api.md` | Every endpoint, its caller and auth, and the slice that delivers it |
 | `docs/deploy.md` | Deploying on the shared server |
-| `docs/planning/` | The plan, the slices and the decisions (D1–D29) |
+| `docs/planning/` | The plan, the slices and the decisions (D1–D30) |
 
 ## Licence
 

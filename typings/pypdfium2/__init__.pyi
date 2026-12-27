@@ -1,11 +1,15 @@
-# Typed stub for the pypdfium2 calls the generator and the OCR step make; it ships no types.
+# Typed stub for the pypdfium2 calls the generator, the OCR step and the page images make;
+# it ships no types.
 from PIL import Image
+
+class PdfiumError(RuntimeError): ...
 
 class PdfBitmap:
     def to_pil(self) -> Image.Image: ...
 
 class PdfPage:
     def render(self, scale: float = ...) -> PdfBitmap: ...
+    def get_width(self) -> float: ...
 
 class PdfDocument:
     def __init__(self, input: bytes) -> None: ...

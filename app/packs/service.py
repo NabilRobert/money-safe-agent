@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.agent.runner import run_configured_agent
 from app.db import get_sessionmaker
 from app.packs.drafting import draft_pack
+from app.packs.pages import page_count
 from app.packs.tables import Document, DocumentRead, Pack
 from app.payouts.tables import Payout
 from app.settings import get_settings
@@ -21,6 +22,7 @@ class DocumentView(BaseModel):
     filename: str
     media_type: str
     read_step: str | None  # pdf_text, ocr or agent; None while unread or unreadable.
+    pages: int  # How many page images GET .../pages/{n} serves, counted from 1.
 
 
 class PackView(BaseModel):
@@ -71,6 +73,7 @@ def read_pack(session: Session, pack_id: UUID) -> PackView | None:
                 filename=document.filename,
                 media_type=document.media_type,
                 read_step=steps.get(document.sha256),
+                pages=page_count(document.content, document.media_type),
             )
             for document in documents
         ],

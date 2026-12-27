@@ -80,6 +80,42 @@ proposes it with its source, someone phones the supplier on the number already o
 (`record_call` refuses any other number), and an approver other than the proposer
 approves it. That writes the account to the supplier and starts the 24-hour hold.
 
+## The approval screen
+
+The person in steps 7 and 8 above does it on one page (`web/`, Vue 3, D16, D30). It is
+built into `web/dist` and served by the API itself, so it talks to `/v1` on its own origin.
+
+```mermaid
+flowchart LR
+    browser[Browser] -->|GET /| screen["app/api/screen.py: ScreenFiles<br/>web/dist + security headers"]
+    browser -->|"/v1 calls, Bearer token"| api[FastAPI routes]
+    api --> payouts["app/payouts/service.py<br/>approvals.py"]
+    api --> pages["app/packs/pages.py: page_png<br/>a page drawn as PNG"]
+    pages --> browser
+```
+
+1. **Sign in** (`web/src/App.vue`, `lib/session.ts: signIn`). `POST /v1/sessions` gives a
+   bearer token, kept in the tab's session storage (`lib/api.ts`); `GET /v1/me` says who
+   it is and their role.
+2. **The queue** (`pages/ApprovalPage.vue`, `lib/approvalPage.ts: refreshQueue`).
+   `GET /v1/payouts`, kept to the ones waiting for a person (`flagged`, `drafted`), oldest
+   first (`components/PayoutQueue.vue`).
+3. **Open one** (`openPayout`). `GET /v1/payouts/{id}` and its pack, `GET /v1/packs/{id}`.
+   The draft shows the invoice total, PPh 23 withheld, the payout, and the account on file
+   (`components/PayoutDraft.vue`). The first open flag's document opens beside it
+   (`lib/approvals.ts: documentForFlag`).
+4. **The documents** (`components/DocumentViewer.vue`). Each page comes from
+   `GET /v1/packs/{id}/documents/{doc}/pages/{n}`: the server draws it as a PNG at a fixed
+   width (`app/packs/pages.py: page_png`), so the supplier's PDF never runs in the browser.
+   The page is fetched with the token and shown as a blob URL.
+5. **Clear a flag** (`components/FlagCard.vue`, `clearFlag`). A note is required; the
+   answer is the payout with its new draft version.
+6. **Decide** (`components/DecisionBar.vue`, `decide`). Approve sends the draft version
+   on screen and an `Idempotency-Key` per payout, version and decision
+   (`lib/approvals.ts: decisionKey`). Reject needs a reason. When approving isn't allowed,
+   the bar says why (`approvalBlocker`): the API refuses the same cases. Then the queue
+   reloads and the next payout opens.
+
 ## When code can't read a document: the agent
 
 ```mermaid
@@ -286,6 +322,12 @@ A database superuser can still switch triggers off; the app's login should never
 
 | Term | Meaning | In the code |
 |---|---|---|
+| Approval screen | The one page where people clear flags and approve; `web/`, served at `/` | `web/src/pages/ApprovalPage.vue` |
+| Page image | A document page the server draws as a PNG, so no supplier file runs in the browser | `app/packs/pages.py` |
+| Content-Security-Policy | A response header telling the browser which scripts, styles and images a page may load; ours allows only its own | `app/api/screen.py: SCREEN_HEADERS` |
+| Blob URL | A `blob:` address for bytes the page already holds; how a page image fetched with the token is shown | `web/src/components/DocumentViewer.vue` |
+| Schema (zod) | The screen's runtime check of each API answer's shape | `web/src/lib/schemas.ts` |
+| Message file | Every word the screen shows, by key; `t('flags.clear')` looks one up (vue-i18n) | `web/src/i18n/en.ts` |
 | Pack | The documents a supplier hands in for one invoice (*tukar faktur*): invoice, faktur, delivery note, and so on | `app/packs/tables.py: Pack` |
 | Reading ladder | Cheapest reader first: stored reading, PDF text, OCR, then the agent (D21) | `app/reading/ladder.py` |
 | OCR | Reading text from an image; here Tesseract | `app/reading/text.py: ocr_text` |
@@ -347,6 +389,14 @@ A database superuser can still switch triggers off; the app's login should never
 | Route, service | A route file only reads the request and calls a service function, which holds the logic | `app/api/routes/`, `*/service.py` |
 
 ## Where to change things
+
+- **Words on the screen:** `web/src/i18n/en.ts`; `web/tests/i18n_keys.test.ts` fails on a
+  key the code uses but the file lacks. Money's locale and currency:
+  `web/src/lib/locale.ts`.
+- **Which document a flag opens:** `FLAG_DOCUMENT` in `web/src/lib/approvals.ts`.
+- **A field the screen shows:** the API's view (`app/payouts/service.py`), the zod schema
+  (`web/src/lib/schemas.ts`), then the component. Run the screen against a local API with
+  `npm run dev` in `web/` (it forwards `/v1` to port 8000).
 
 - **A check, or a flag's reason:** the check's module in `app/checks/`; a new flag code
   goes in `FlagCode` and `EVAL_FLAG` (`app/checks/flags.py`) and in `CHECKS`
@@ -461,3 +511,12 @@ A database superuser can still switch triggers off; the app's login should never
 - **The gateway's built-in rules miss payment instructions.** None of case 14's three lines
   matches them; only our `ap-` rules flag them. The gateway's own README says its rules
   don't generalise; domain rules are why `extra_rules` exists.
+- **Reading settings when a module loads breaks the tests.** Mounting the screen from a
+  setting in `app/api/main.py` made importing the app need a database URL. The built
+  screen's folder is fixed by the repo layout (`BUILT_SCREEN_DIR`), so it needs no setting.
+- **The three columns overflowed a laptop window.** Their minimum widths added up to more
+  than 1024 px, and a grid item's default minimum width let the page image push past the
+  edge. The minimums now fit 1024 px, the columns stack below it, and the columns carry
+  `min-w-0`.
+- **`t()` takes any string.** A mistyped key would show the key itself. The key test reads
+  every `t('...')` in `web/src`; its pattern skips `emit('select')`, which also ends in `t(`.

@@ -338,6 +338,34 @@ regulations.**
   of its generics are unfilled. `app/agent/graph.py` turns off those two rules for that
   file only. PyYAML (MIT) is added to read the rules file; a small stub covers it.
 
+**D30. The approval screen, as built (slice 5).**
+- **Two branches:** `feat/approval-screen` (the page, served by the API) merges first;
+  the demo accounts, demo packs and nightly reset (D25) follow on their own branch.
+- **Stack:** D16's Vue 3, TypeScript, Tailwind and Vite, with Vitest; vue-i18n, because
+  every word on screen comes from a message file; zod, because strict TypeScript allows no
+  unchecked JSON, so each API answer is checked against a schema. Versions and the ESLint
+  and Prettier setup are copied from the owner's other Vue app, so the repos match.
+  - Rejected: vue-router and Pinia (machinery for one page and a sign-in form); casting
+    JSON with `as` (unchecked).
+- **Served by the API** from `web/dist` at `/`: one origin (no CORS), one container, and
+  Node only in the image's build stage.
+  - Rejected: an nginx container (one more service on the small server).
+- **The token stays a bearer token** (D28), kept in the tab's session storage. The page's
+  Content-Security-Policy allows scripts and styles from its own origin only.
+  - Rejected: an HTTP-only cookie, which needs CSRF tokens and changes the API for every
+    client.
+- **Documents are shown as page images the server draws** (pypdfium2, already the OCR
+  step's rasteriser): 1100 px wide, cut at three widths tall. The supplier's file never
+  opens in the browser.
+  - Rejected: the browser's PDF viewer in a frame (the file's own content in our page;
+    Chrome won't show a PDF in a sandboxed frame); pdf.js (a large dependency that still
+    parses the untrusted file in the page).
+- **English only for now**, since the demo's visitors read English. Indonesian is one more
+  message file with the same keys.
+- **Measured:** from the sign-in page to approved, clearing both flags on the injected-line
+  pack, took 36 seconds in the in-app browser (2026-12-27). The slice asks for under a
+  minute.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |
