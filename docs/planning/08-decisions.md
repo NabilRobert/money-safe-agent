@@ -268,10 +268,15 @@ regulations.**
   type comes from the file's first bytes, not the client's Content-Type.
   - Rejected: base64 files inside JSON (a third bigger, and no early size cut-off).
 - **Reading in code (D21), measured on the dev split:**
-  - pdfplumber read all 43 text-PDF invoices exactly, line items included.
-  - Tesseract with `--psm 6` (one block of text): of the 17 noisy invoices (scan, photo,
-    handwriting), page modes 3, 4 and 6 gave complete readings for 1, 3 and 5. Every
-    accepted reading was correct. The rest go to the agent.
+  - The templates ask for DejaVu Sans, which Linux (CI, the server) has and macOS lacks,
+    so the two render differently. In DejaVu, narrow table cells wrap ("29 November" over
+    "2026"); `app/reading/wrapped_cells.py` joins them back from the words' positions.
+    pdfplumber then reads all 43 text-PDF invoices exactly, line items included, on both.
+  - Tesseract with `--psm 6` (one block of text) on the 17 noisy invoices (scan, photo,
+    handwriting): 5 complete readings with Tesseract 5.5.6 on macOS (page modes 3 and 4
+    gave 1 and 3), and 10 with 5.3.4 on Ubuntu. Every accepted reading was correct. The
+    rest go to the agent. How many OCR reads depends on the version, so the tests check
+    that an accepted reading is right, not how many there are.
   - An OCR reading is accepted only if its lines, subtotal, PPN and total add up. Text
     from a PDF is taken as printed: a wrong total there is the supplier's error, and the
     checks flag it.

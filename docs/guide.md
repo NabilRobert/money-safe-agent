@@ -39,7 +39,9 @@ sequenceDiagram
    (`app/packs/service.py: draft_and_commit`).
 3. **Read each document in code** (`app/reading/ladder.py: read_document`, D21):
    1. a file read before (same SHA-256) gets its stored reading back;
-   2. a PDF with a text layer is read with pdfplumber (`app/reading/text.py: pdf_text`);
+   2. a PDF with a text layer is read with pdfplumber (`app/reading/text.py: pdf_text`),
+      and table cells that wrapped are joined back up from where each word sits
+      (`app/reading/wrapped_cells.py: page_text`);
    3. otherwise Tesseract reads it (`ocr_text`, page mode 6), and the reading is kept
       only if its arithmetic adds up (`is_complete`).
 
@@ -234,6 +236,7 @@ A database superuser can still switch triggers off; the app's login should never
 | Pack | The documents a supplier hands in for one invoice (*tukar faktur*): invoice, faktur, delivery note, and so on | `app/packs/tables.py: Pack` |
 | Reading ladder | Cheapest reader first: stored reading, PDF text, OCR, then the agent (D21) | `app/reading/ladder.py` |
 | OCR | Reading text from an image; here Tesseract | `app/reading/text.py: ocr_text` |
+| Wrapped cell | A table cell whose text runs onto a second line; joined back before reading | `app/reading/wrapped_cells.py` |
 | Faktur | The tax invoice from Coretax that lets the buyer claim the PPN | `FakturFields` |
 | PPN, PPh 23 | VAT the supplier charges; income tax the buyer withholds from a service payment | `app/tax.py` |
 | Three-way match | The invoice against the PO and what was received | `app/checks/matching.py` |
@@ -290,6 +293,7 @@ A database superuser can still switch triggers off; the app's login should never
   not flag.
 - **How a label is read:** the label tuples in `app/reading/invoice_reader.py`.
 - **The OCR page mode:** `TESSERACT_CONFIG` in `app/reading/text.py`.
+- **When a line counts as a wrapped cell:** the gaps in `app/reading/wrapped_cells.py`.
 - **Upload limits:** `MAX_FILE_BYTES` and `MAX_FILES` in `app/packs/intake.py`.
 - **The bank-change hold:** `BANK_CHANGE_HOLD` in `app/payouts/approvals.py`.
 - **How long sign-in lasts:** `SESSION_LIFETIME` in `app/people/auth.py`.
@@ -364,3 +368,9 @@ A database superuser can still switch triggers off; the app's login should never
 - **Stock codes drawn one by one can repeat.** A long invoice's lines got the same code
   and became one item at two prices, so the three-way match flagged a clean pack. The
   generator now draws codes without replacement.
+- **macOS and Linux render the documents differently.** The templates ask for DejaVu
+  Sans; Linux has it and macOS falls back to a narrower font. Reading tuned on macOS
+  missed values that wrap in DejaVu, and CI caught it. Check reading changes on Linux
+  too (an `ubuntu:24.04` container with CI's packages is enough).
+- **OCR results depend on the Tesseract version.** 5.3.4 read "21" as "21°" where 5.5.6
+  didn't. Tests assert that an accepted OCR reading is right, never a count.

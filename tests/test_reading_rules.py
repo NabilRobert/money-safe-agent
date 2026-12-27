@@ -14,6 +14,7 @@ from app.people.tables import User
 from app.reading.fields import InvoiceFields
 from app.reading.invoice_reader import read_invoice
 from app.reading.ladder import is_complete, read_document
+from app.reading.other_readers import read_faktur
 
 CLEAN_INVOICE = """\
 INVOICE
@@ -141,3 +142,24 @@ def test_an_unreadable_scan_is_left_for_the_agent_and_not_stored(session: Sessio
     stored = select(DocumentRead).where(DocumentRead.sha256 == document.sha256)
     assert session.scalars(stored).first() is None
     session.rollback()
+
+
+def test_a_faktur_label_wrapped_onto_two_lines_is_still_read() -> None:
+    # As pdfplumber reads a faktur set in DejaVu (Linux): the label's end wraps.
+    text = (
+        "Harga Jual / Penggantian Rp1.116.000\n"
+        "Dasar Pengenaan Pajak (nilai lain Rp1.023.000\n"
+        "11/12)\n"
+        "PPN 12% Rp122.760\n"
+    )
+    faktur = read_faktur(text)
+    assert (faktur.selling_price, faktur.dpp_nilai_lain, faktur.ppn) == (
+        1_116_000,
+        1_023_000,
+        122_760,
+    )
+
+
+def test_ocr_noise_after_an_invoice_number_is_left_off() -> None:
+    assert read_invoice("No. INV2610494_ Tanggal: 16/10/2026\n").number == "INV2610494"
+    assert read_invoice("Nomor INV-001.\n").number == "INV-001"

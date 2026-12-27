@@ -16,8 +16,10 @@ from app.parsing.amount import parse_amount
 # "Rp1.234.567", "Rp 1.234.567,00", "Rp4,75 jt", "IDR 1,234,567", with an optional minus.
 AMOUNT: Final = r"-?(?:Rp|IDR)\s?\d[\d.,]*(?:\s?(?:jt|juta)\b)?"
 DATE: Final = r"\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}|\d{1,2} [A-Za-z]+ \d{4}"
-# A document number: one token with at least one digit ("INV-001", "828/PT-UAT/IX/2026").
-DOCUMENT_NUMBER: Final = r"(?=[\w/.\-]*\d)[A-Za-z0-9][\w/.\-]*"
+# A document number: one token with at least one digit ("INV-001", "828/PT-UAT/IX/2026"),
+# starting and ending with a letter or digit, so OCR noise ("INV2610494_") and a full stop
+# after the number are left off.
+DOCUMENT_NUMBER: Final = r"(?=[\w/.\-]*\d)[A-Za-z0-9](?:[\w/.\-]*[A-Za-z0-9])?"
 NPWP: Final = r"\d{16}"
 # Indonesian account numbers are 10 to 15 digits; NPWP (16), faktur (17) and NITKU (22)
 # numbers are longer, so the word boundaries keep them out.
