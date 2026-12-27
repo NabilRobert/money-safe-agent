@@ -167,6 +167,8 @@ def upgrade() -> None:
         sa.Column("number", sa.Text(), nullable=False),
         sa.Column("issued_on", sa.Date(), nullable=False),
         sa.Column("payment_terms_days", sa.Integer(), nullable=False),
+        sa.Column("supply_kind", sa.Text(), nullable=False),
+        sa.CheckConstraint("supply_kind IN ('goods', 'service')", name="known_supply_kind"),
         sa.ForeignKeyConstraint(
             ["supplier_id"],
             ["suppliers.id"],

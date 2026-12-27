@@ -30,13 +30,18 @@ DeliveryKind = Literal["surat_jalan", "bast"]
 
 class PurchaseOrder(Base):
     __tablename__ = "purchase_orders"
-    __table_args__ = (UniqueConstraint("supplier_id", "number", name="one_po_number_per_supplier"),)
+    __table_args__ = (
+        UniqueConstraint("supplier_id", "number", name="one_po_number_per_supplier"),
+        CheckConstraint("supply_kind IN ('goods', 'service')", name="known_supply_kind"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
     supplier_id: Mapped[UUID] = mapped_column(ForeignKey("suppliers.id"))
     number: Mapped[str] = mapped_column(Text)
     issued_on: Mapped[date] = mapped_column(Date)
     payment_terms_days: Mapped[int] = mapped_column(Integer)
+    # Goods or a service, as the buyer ordered it: PPh 23 is withheld on services only.
+    supply_kind: Mapped[str] = mapped_column(Text)
 
 
 class PurchaseOrderLine(Base):
