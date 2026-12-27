@@ -1,8 +1,8 @@
 # API
 
 This describes the whole system, so later slices follow it. Each endpoint is marked with
-the slice that delivers it; **slices 1, 2 and 4 (its first branch) are built**, the rest
-is the plan
+the slice that delivers it; **slices 1, 2, 4 and 5 (its first branch) are built**, the
+rest is the plan
 ([03](planning/03-architecture-and-slices.md)). FastAPI serves the live OpenAPI docs at
 `/docs`.
 
@@ -15,6 +15,7 @@ does the paying, and the agent never calls this API.
 
 | Surface | Caller | Auth | Reachable from |
 |---|---|---|---|
+| Approval screen `/` | people, in a browser | none for the files; the screen signs in to `/v1` | internet |
 | Public API `/v1/...` | the approval screen (people) | bearer session token from `POST /v1/sessions`; roles `ap_staff` and `approver` | internet |
 | Agent tools (MCP server) | the agent, through mcp-gateway | gateway token | internal network only |
 | Webhook `/webhooks/xendit/payouts` | Xendit or the fake bank | static `x-callback-token`, constant-time compare | internet |
@@ -36,15 +37,16 @@ a client set `succeeded` directly.
 | Endpoint | What it does | Slice |
 |---|---|---|
 | `POST /v1/packs` | Upload a pack as multipart form data, one field per document kind: `invoice` (required), `faktur`, `purchase_order`, `delivery_note`, `credit_note`, `account_letter`. PDF, PNG or JPEG, judged by the bytes; up to 10 MB each. 202 with the pack; drafting runs after the response | **4** |
-| `GET /v1/packs/{id}` | Status (`received`, `drafted`, `needs_agent`, `unreadable`) and why, documents, the ladder step that read each one, model calls, the payout id. Cost comes with the agent | **4** |
+| `GET /v1/packs/{id}` | Status (`received`, `drafted`, `needs_agent`, `unreadable`) and why, documents with the ladder step that read each one and their page count, model calls, the payout id. Cost comes with the agent | **4**, 5 |
 | `GET /v1/packs/{id}/documents/{doc_id}/file` | The document file, as a download | **4** |
+| `GET /v1/packs/{id}/documents/{doc_id}/pages/{n}` | Page `n` (from 1) drawn as a PNG 1100 px wide, for showing beside the draft; 404 past the last page or for a file that can't be drawn | **5** |
 
 ### Payouts
 
 | Endpoint | What it does | Slice |
 |---|---|---|
-| `GET /v1/payouts?status=flagged` | The queue, oldest first | **4** |
-| `GET /v1/payouts/{id}` | The payout with its flags, attempts and ledger entries. Later: the trace id | **1**, 4 |
+| `GET /v1/payouts?status=flagged` | The queue, oldest first, each with its pack id | **4**, 5 |
+| `GET /v1/payouts/{id}` | The payout with its pack id, flags, attempts and ledger entries. Later: the trace id | **1**, 4, 5 |
 | `POST /v1/payouts/{id}/flags/{flag_id}/resolutions` | `{"note": …}`: who cleared a flag, and why. Clearing the last one returns the payout to `drafted` as a new draft version | **4** |
 | `POST /v1/payouts/{id}/approvals` | `{"draft_version": n}`: records who approved, when, and which draft version, then queues the payout workflow. 403 if the caller isn't an approver or drafted it; 409 if it is flagged, the draft changed, or the supplier's account changed since the draft or within 24 hours. Takes `Idempotency-Key` | **4** |
 | `GET /v1/payouts/{id}/approvals` | The decision history: approvals and rejections | **4** |
@@ -56,7 +58,7 @@ A payout can still be entered by hand, already approved, with `money-safe
 create-payout`.
 
 `GET /v1/payouts/{id}` returns (`review_reason` says why a payout is in `manual_review`;
-null otherwise):
+null otherwise; `pack_id` is null for a payout entered by hand, as this one was):
 
 ```json
 {
@@ -64,6 +66,7 @@ null otherwise):
   "supplier_name": "CV Contoh Sinar Abadi",
   "amount": 10900000,
   "description": "CONTOH INV-001",
+  "pack_id": null,
   "status": "succeeded",
   "review_reason": null,
   "drafted_by": "sari",
