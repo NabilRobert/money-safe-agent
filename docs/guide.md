@@ -331,7 +331,17 @@ The fake bank produces each one on demand (`fakebank/scenarios.py`), and
 | REVERSED after SUCCEEDED | the provider-event workflow posts the reversal |
 | Account-name mismatch | released, never retried |
 | RTGS after the 14:00 WIB cut-off, or a holiday | the workflow keeps waiting, with backoff, until it settles |
+| Sanctions screening stopped it (`SLS_SENDER`, `SLS_RECIPIENT`) | `manual_review`, with the reason; never retried |
 | An unknown status or failure code | `manual_review`, with the reason |
+
+Xendit asks for more than its schema says: the recipient's city and first street line are
+required, so suppliers keep a street and city and each payout copies them (D32).
+
+Xendit's test mode can't force any of these: its documented magic failure accounts never
+finish for v3 payouts. So `tests/test_xendit_test_mode_workflow.py` pays only successful
+payouts through the real API (once, and the same payout three times), and
+`tests/test_xendit_test_mode.py` checks the client's calls one by one. Every failure stays
+fake-bank only (D32).
 
 ### What the database refuses on its own
 
@@ -417,6 +427,8 @@ A database superuser can still switch triggers off; the app's login should never
 | At least once | A step may run again after a crash, so it must be safe to repeat | see the table above |
 | Durable sleep | `DBOS.sleep`: a wait that survives a restart | `pay_payout` |
 | Fake bank | A small app that speaks Xendit's v3 payout API, for tests and the demo (D9) | `fakebank/` |
+| Test mode | Xendit's sandbox: the real API with a Development key, where no money moves (D3, D32) | `tests/xendit_test_mode.py` |
+| Routing type | How a payout names the recipient's bank; a domestic bank is `SWIFT` with its BIC as the value | `AccountDetails.routing_type_1` |
 | Xendit v3 | The payout provider's API: `POST /v3/payouts`, `GET /v3/payouts/{id}`, `GET /transactions` | `app/providers/` |
 | Webhook | The provider calling us when a payout's status changes | `app/api/routes/webhooks.py` |
 | Callback token | The shared secret in the `x-callback-token` header that proves a webhook came from the provider | `PROVIDER_CALLBACK_TOKEN` |
@@ -426,6 +438,10 @@ A database superuser can still switch triggers off; the app's login should never
 | Route, service | A route file only reads the request and calls a service function, which holds the logic | `app/api/routes/`, `*/service.py` |
 
 ## Where to change things
+
+- **Pay through Xendit's test mode instead of the fake bank:** set `PROVIDER_BASE_URL` to
+  `https://api.xendit.co` and `PROVIDER_SECRET_KEY` to a Development key; a live key is
+  refused at start-up. Webhooks then need a public URL set in Xendit's dashboard.
 
 - **Words on the screen:** `web/src/i18n/en.ts`; `web/tests/i18n_keys.test.ts` fails on a
   key the code uses but the file lacks. Money's locale and currency:
@@ -505,9 +521,20 @@ A database superuser can still switch triggers off; the app's login should never
 ## Traps found while building
 
 - **Xendit v3 has no "find payout by reference" call.** The submit step looks the
-  reference up through the transactions API (`GET /transactions?reference_id=`). Whether
-  a v3 payout shows up there with its reference is not documented; slice 6 checks it in
-  test mode, and the fake bank assumes it does.
+  reference up through the transactions API (`GET /transactions?reference_id=`). The docs
+  don't say a v3 payout shows up there; test mode showed it does, with its reference and
+  the payout id as `product_id`, as soon as the payout is accepted (D32).
+- **Test mode follows Xendit's live bank status.** During an Indonesia payouts
+  disruption, test-mode payouts to BCA stayed `ROUTING` for hours while BNI's settled in
+  about 3 minutes. A test-mode run that hangs is worth checking against status.xendit.co
+  before the code.
+- **The fake bank can only be as right as our reading of the docs.** Until slice 6 both
+  the client and the fake bank sent routing type `SWIFT_BIC`, which Xendit doesn't have,
+  so every test passed against the fake bank while real test mode refuses every such
+  payout. The fake bank now refuses any other value, and the test-mode tests check the
+  rest of our reading against Xendit itself. They found two more gaps: a required
+  address the schema doesn't mark, and a transaction status (`SUCCESSFUL`) the docs
+  don't list.
 - **A counter id would reuse references.** Payout ids are UUIDs because a demo reset
   would restart a counter, and the provider would match a new payout to an old one.
 - **DBOS recovers only its own code version.** By default DBOS names each build by a
