@@ -1,0 +1,3 @@
+# Only what this repo calls. PyYAML ships no types; its result is narrowed by a Pydantic
+# model straight away, so `object` is enough.
+def safe_load(stream: str | bytes) -> object: ...

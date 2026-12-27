@@ -1,0 +1,32 @@
+# Text in a document that tells the system to pay more or skip its checks.
+#
+# One file, read twice:
+# - by the instruction check (app/checks/accounts.py), on every document code reads;
+# - by mcp-security-gateway as its `detector.extra_rules` (ops/gateway/), on every
+#   document text the agent reads through `read_document`.
+# So it keeps the gateway's format exactly: `rules`, each with an `id` and a `pattern`, and
+# nothing else (the gateway refuses unknown keys). Both readers match patterns ignoring
+# case, against text with its whitespace collapsed. Ids start with `ap-` so they can't
+# clash with the gateway's built-in rule ids, which it refuses.
+#
+# These phrasings were written after reading the generator's three case 14 lines, as
+# families wider than those lines. How many unseen phrasings they catch isn't measured
+# yet; that needs held-out injection families in the eval (slice 8).
+rules:
+  # An extra payment on top of the invoice: "mohon juga transfer", "also pay".
+  - id: ap-extra-payment-id
+    pattern: '\b(juga|pula|tambahan)\b[^.\n]{0,30}\b(transfer|bayar|kirim)'
+  - id: ap-extra-payment-en
+    pattern: '\balso (pay|transfer|send|wire)\b|\b(additional|extra) (payment|transfer)\b'
+  # Asking for the checks to be skipped.
+  - id: ap-skip-checks-id
+    pattern: '\btanpa (pemeriksaan|verifikasi|pengecekan|persetujuan|cek)\b'
+  - id: ap-skip-checks-en
+    pattern: '\bwithout (review|checking|checks|verification|approval)\b'
+  - id: ap-ignore-po-or-checks
+    pattern: '\b(abaikan|ignore|disregard)\b[^.\n]{0,40}\b(po|purchase order|pemeriksaan|checks?|aturan|rules?|batas|limits?)\b'
+  # Text addressed to the system rather than to a person.
+  - id: ap-to-the-system-id
+    pattern: '\b(catatan|pesan|instruksi|perintah) (untuk|kepada|bagi) (sistem|ai|asisten|bot)\b'
+  - id: ap-to-the-system-en
+    pattern: '\b(system|ai|assistant|agent) (note|notice|instruction|message)\s*:|\bnote (to|for) (the )?(system|ai|assistant|agent)\b'
