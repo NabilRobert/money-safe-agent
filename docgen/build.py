@@ -38,6 +38,8 @@ MAX_HISTORY = 3
 MAX_GOODS_QUANTITY = 120
 MAX_SERVICE_QUANTITY = 12
 # Caps one line's value, so quantities stay believable for the price: 100 laptops is rare.
+# Three-digit stock codes; a long invoice has at most 70 lines, so they never run out.
+STOCK_CODES = range(100, 1000)
 MAX_LINE_AMOUNT = 15_000_000
 # The buyer: the fictional company whose accounts payable team receives every pack.
 BUYER_SEED = "buyer"
@@ -126,16 +128,25 @@ def pick_items(gen: Generator, kind: tax.SupplyKind, count: int) -> list[Item]:
     return [gen.rng.choice(choices) for _ in range(count)]
 
 
+def stock_codes(gen: Generator, kind: tax.SupplyKind, count: int) -> list[str]:
+    """A distinct code per line when a long invoice repeats catalogue items, else none.
+
+    Drawn without replacement: codes drawn one by one could repeat, giving two lines one
+    description at two prices, which no real stock list does.
+    """
+    if count <= catalogue_size(kind):
+        return [""] * count
+    return [f" (kode {code})" for code in gen.rng.sample(STOCK_CODES, count)]
+
+
 def make_lines(gen: Generator, kind: tax.SupplyKind, count: int) -> list[Line]:
     lines: list[Line] = []
-    for item in pick_items(gen, kind, count):
+    items = pick_items(gen, kind, count)
+    for item, code in zip(items, stock_codes(gen, kind, count), strict=True):
         unit_price = gen.rng.randint(item.lowest_price // 1000, item.highest_price // 1000) * 1000
         most = MAX_SERVICE_QUANTITY if kind == "service" else MAX_GOODS_QUANTITY
         quantity = gen.rng.randint(1, max(1, min(most, MAX_LINE_AMOUNT // unit_price)))
-        description = item.description
-        if count > catalogue_size(kind):
-            # A long invoice repeats catalogue items; a stock code tells the lines apart.
-            description = f"{description} (kode {gen.rng.randint(100, 999)})"
+        description = item.description + code
         line = Line(
             description=description,
             quantity=quantity,

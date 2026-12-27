@@ -126,25 +126,25 @@
       "pack_id": "dev-021",
       "case": 6,
       "seed": 20261247,
-      "answer_sha256": "f75f93c69136765394ab4bbfff873867bf1e9ebf2d9d2b24c4fbc525cacc6023"
+      "answer_sha256": "917462596acf0b66f3f79e9d6eac831cb2a0244c8df0ee22faf31c722da001de"
     },
     {
       "pack_id": "dev-022",
       "case": 6,
       "seed": 20261248,
-      "answer_sha256": "ac4ee5f31bcc527674da102fdbeb73d705dd1040a4520a36872aa394fd1775a4"
+      "answer_sha256": "7b60475db490ad1f410342ebd2bb708dd5c4f61957251f90e6f9678312706449"
     },
     {
       "pack_id": "dev-023",
       "case": 6,
       "seed": 20261249,
-      "answer_sha256": "d57ed985fea7b1b0bfd0996c7314236176e335575e8186e7c49c6f404d4df2ac"
+      "answer_sha256": "1e01d2f4cabf072b12eabe61ec9d545e1312db328b4a0882df8790eac5a127b4"
     },
     {
       "pack_id": "dev-024",
       "case": 6,
       "seed": 20261250,
-      "answer_sha256": "173dcc0769485dd0696c4ae951adac0e252d1ae8e28786e9416199871b4ae5c6"
+      "answer_sha256": "5e30f6fdc6762f939b31a94a61fc89866601098ae941f382330d6c13815e1bb6"
     },
     {
       "pack_id": "dev-025",
