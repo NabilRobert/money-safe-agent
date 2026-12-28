@@ -91,7 +91,10 @@ def page_of(
     start = 0
     if after_id is not None:
         ids = [transaction.id for transaction in found]
-        start = ids.index(after_id) + 1 if after_id in ids else len(found)
+        # An id the list doesn't hold gives an empty page rather than an error.
+        start = len(found)
+        if after_id in ids:
+            start = ids.index(after_id) + 1
     page = found[start : start + limit]
     has_more = start + limit < len(found)
     links: list[PageLink] = []

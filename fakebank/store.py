@@ -104,7 +104,7 @@ class PayoutStore:
         latest = ends_at or datetime.max.replace(tzinfo=UTC)
         with self._lock:
             stored_payouts = list(self._by_id.values())
-        inside = [s for s in stored_payouts if earliest <= s.accepted_on <= latest]
+        inside = [stored for stored in stored_payouts if earliest <= stored.accepted_on <= latest]
         # Created times are whole seconds, as in test mode; ties keep the order of arrival.
         inside.sort(key=lambda stored: (stored.accepted_on, stored.accepted_at))
         return [self._transaction(stored) for stored in reversed(inside)]

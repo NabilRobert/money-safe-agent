@@ -4,6 +4,7 @@ caller's transaction; the fees are posted through `app/ledger/posting.py`.
 """
 
 from collections.abc import Iterable
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy import Select, func, select, tuple_
@@ -20,20 +21,17 @@ def attempts_named(session: Session, reference_ids: Iterable[str]) -> dict[str, 
     wanted = set(reference_ids)
     if not wanted:
         return {}
-    rows = session.execute(_attempts().where(PayoutAttempt.reference_id.in_(wanted)))
-    found = _with_events(session, [_attempt(*row) for row in rows])
+    found = _read_attempts(session, _attempts().where(PayoutAttempt.reference_id.in_(wanted)))
     return {books.reference_id: books for books in found}
 
 
 def attempts_paid_in(session: Session, period: ReportPeriod) -> list[AttemptBooks]:
     """Attempts sent in the period that the books show as paid or reversed."""
-    rows = session.execute(
-        _attempts().where(
-            PayoutAttempt.opened_at >= period.starts_at,
-            PayoutAttempt.opened_at < period.ends_before,
-        )
+    sent_in_period = _attempts().where(
+        PayoutAttempt.opened_at >= period.starts_at,
+        PayoutAttempt.opened_at < period.ends_before,
     )
-    found = _with_events(session, [_attempt(*row) for row in rows])
+    found = _read_attempts(session, sent_in_period)
     return [books for books in found if books_state(books.events) in MONEY_LEFT]
 
 
@@ -63,8 +61,20 @@ def _attempts() -> Select[UUID, int, str, int]:
     ).join(Payout, Payout.id == PayoutAttempt.payout_id)
 
 
-def _attempt(payout_id: UUID, attempt_number: int, reference_id: str, amount: int) -> AttemptBooks:
-    return AttemptBooks(payout_id, attempt_number, reference_id, amount, frozenset())
+def _read_attempts(session: Session, query: Select[UUID, int, str, int]) -> list[AttemptBooks]:
+    """The attempts `query` selects, each with the ledger events posted for it."""
+    attempts: list[AttemptBooks] = []
+    for payout_id, attempt_number, reference_id, amount in session.execute(query):
+        attempts.append(
+            AttemptBooks(
+                payout_id=payout_id,
+                attempt_number=attempt_number,
+                reference_id=reference_id,
+                amount=amount,
+                events=frozenset(),  # Filled in by `_with_events`.
+            )
+        )
+    return _with_events(session, attempts)
 
 
 def _with_events(session: Session, attempts: list[AttemptBooks]) -> list[AttemptBooks]:
@@ -81,12 +91,6 @@ def _with_events(session: Session, attempts: list[AttemptBooks]) -> list[Attempt
     for payout_id, attempt_number, event in rows:
         events[(payout_id, attempt_number)].add(event)
     return [
-        AttemptBooks(
-            books.payout_id,
-            books.attempt_number,
-            books.reference_id,
-            books.amount,
-            frozenset(events[(books.payout_id, books.attempt_number)]),
-        )
+        replace(books, events=frozenset(events[(books.payout_id, books.attempt_number)]))
         for books in attempts
     ]

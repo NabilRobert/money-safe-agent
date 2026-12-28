@@ -95,11 +95,20 @@ class XenditClient:
         while True:
             response.raise_for_status()
             page = TransactionList.model_validate_json(response.content)
-            transactions.update((transaction.id, transaction) for transaction in page.data)
-            next_href = next((link.href for link in page.links if link.rel == "next"), None)
+            for transaction in page.data:
+                transactions[transaction.id] = transaction
+            next_href = next_page_href(page)
             if not page.has_more or next_href is None:
                 return list(transactions.values())
             # The link keeps the filters; it must stay on this API, which has the key.
             if not next_href.startswith(f"{TRANSACTIONS_PATH}?"):
                 raise UnexpectedPageLinkError(next_href)
             response = self._http.get(next_href)
+
+
+def next_page_href(page: TransactionList) -> str | None:
+    """The page's link to the next page; None when it has none."""
+    for link in page.links:
+        if link.rel == "next":
+            return link.href
+    return None

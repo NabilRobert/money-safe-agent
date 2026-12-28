@@ -26,8 +26,9 @@ PROVIDER_STATES: Final[dict[str, State]] = {
     "FAILED": "returned",
     "VOIDED": "returned",
 }
-# (books, provider) -> the class of 02, §7 that disagreement is. Books still in flight
-# while the provider is final are `late_status`; any other pair is `status_mismatch`.
+# (books, provider) -> which mismatch class (02, §7) that disagreement is. Books still
+# in flight while the provider is final are `late_status`; any other pair is
+# `status_mismatch`.
 STATE_MISMATCHES: Final[dict[tuple[State, State], MismatchKind]] = {
     ("paid", "returned"): "booked_paid_but_failed",
     ("returned", "paid"): "paid_but_booked_failed",
@@ -63,6 +64,8 @@ class FeeTariff:
 
 @dataclass(frozen=True)
 class Finding:
+    """One disagreement between the report and the books, as a mismatch row stores it."""
+
     kind: MismatchKind
     reference_id: str
     payout_id: UUID | None  # None when the reference is none of ours.
@@ -72,6 +75,8 @@ class Finding:
 
 @dataclass(frozen=True)
 class FeeToBook:
+    """A fee the provider charged for one attempt, to post to the ledger."""
+
     payout_id: UUID
     attempt_number: int
     fee: int
@@ -80,6 +85,8 @@ class FeeToBook:
 
 @dataclass(frozen=True)
 class Comparison:
+    """What `compare` found, and the fees it says to book."""
+
     findings: list[Finding]
     fees_to_book: list[FeeToBook]
 
@@ -121,15 +128,17 @@ def compare(
             continue
         findings.extend(compare_attempt(transaction, books, tariff))
         if is_fee_charged(transaction):
-            fees.append(
-                FeeToBook(
-                    books.payout_id,
-                    books.attempt_number,
-                    transaction.fee.xendit_fee,
-                    transaction.fee.value_added_tax,
-                )
-            )
+            fees.append(fee_to_book(transaction, books))
     return Comparison(findings, fees)
+
+
+def fee_to_book(transaction: Transaction, books: AttemptBooks) -> FeeToBook:
+    return FeeToBook(
+        payout_id=books.payout_id,
+        attempt_number=books.attempt_number,
+        fee=transaction.fee.xendit_fee,
+        vat=transaction.fee.value_added_tax,
+    )
 
 
 def compare_attempt(
@@ -175,16 +184,14 @@ def compare_status(transaction: Transaction, books: AttemptBooks) -> Finding | N
     detail = f"The books show {ours}; the provider reports {transaction.status}."
     if ours == "in_flight":
         return finding("late_status", transaction, books, detail)
-    return finding(
-        STATE_MISMATCHES.get((ours, provider), "status_mismatch"), transaction, books, detail
-    )
+    kind = STATE_MISMATCHES.get((ours, provider), "status_mismatch")
+    return finding(kind, transaction, books, detail)
 
 
 def duplicate_extras(
     transactions: list[Transaction], books_by_reference: dict[str, AttemptBooks]
 ) -> list[Transaction]:
-    """Transactions that paid a payout again. The one the books record as paid is kept;
-    when none is, the earliest one is."""
+    """Transactions that paid a payout again: every paid one but the payment kept."""
     paid_by_payout: dict[UUID, list[Transaction]] = {}
     for transaction in transactions:
         books = books_by_reference.get(transaction.reference_id)
@@ -192,14 +199,21 @@ def duplicate_extras(
             paid_by_payout.setdefault(books.payout_id, []).append(transaction)
     extras: list[Transaction] = []
     for paid in paid_by_payout.values():
-        paid.sort(
-            key=lambda transaction: (
-                not is_booked_as_paid(transaction, books_by_reference),
-                transaction.created,
-            )
-        )
-        extras.extend(paid[1:])
+        kept = payment_to_keep(paid, books_by_reference)
+        extras.extend(transaction for transaction in paid if transaction is not kept)
     return extras
+
+
+def payment_to_keep(
+    paid: list[Transaction], books_by_reference: dict[str, AttemptBooks]
+) -> Transaction:
+    """Of several payments for one payout, the one the books record as paid, so the
+    others are the duplicates; when the books record none, the earliest one."""
+    earliest_first = sorted(paid, key=lambda transaction: transaction.created)
+    for transaction in earliest_first:
+        if is_booked_as_paid(transaction, books_by_reference):
+            return transaction
+    return earliest_first[0]
 
 
 def is_booked_as_paid(

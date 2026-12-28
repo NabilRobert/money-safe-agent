@@ -78,12 +78,12 @@ def reconcile_period(
         session.flush()  # Gives the run its id, for the mismatch rows.
         session.add_all(mismatch_row(run.id, found) for found in comparison.findings)
         return RunResult(
-            run.id,
-            run.provider_transactions,
-            run.provider_money_out,
-            run.books_money_out,
-            fees_booked,
-            comparison.findings,
+            run_id=run.id,
+            provider_transactions=run.provider_transactions,
+            provider_money_out=run.provider_money_out,
+            books_money_out=run.books_money_out,
+            fees_booked=fees_booked,
+            findings=comparison.findings,
         )
 
 
@@ -98,14 +98,14 @@ def read_books(
     reported = {transaction.reference_id for transaction in money_out}
     with sessions() as session:
         named = attempts_named(session, reported)
-        paid_elsewhere = [
-            books
-            for books in attempts_paid_in(session, period)
-            if books.reference_id not in reported
-        ]
-    unreported = [
-        books for books in paid_elsewhere if client.find_transaction(books.reference_id) is None
-    ]
+        paid_in_period = attempts_paid_in(session, period)
+    # One provider call per attempt, outside the database session.
+    unreported: list[AttemptBooks] = []
+    for books in paid_in_period:
+        if books.reference_id in reported:
+            continue
+        if client.find_transaction(books.reference_id) is None:
+            unreported.append(books)
     return named, unreported
 
 
