@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 
 class WebhookSender:
+    """Sends a payout's planned webhooks to one callback URL, each on its own timer."""
+
     def __init__(self, callback_url: str, callback_token: str) -> None:
         self._callback_url = callback_url
         self._callback_token = callback_token

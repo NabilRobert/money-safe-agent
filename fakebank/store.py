@@ -38,6 +38,8 @@ FEE_VAT_PERCENT = 11
 
 @dataclass(frozen=True)
 class StoredPayout:
+    """One accepted payout, with the request it came from and its planned life."""
+
     accepted: Payout
     request: CreatePayoutRequest
     accepted_at: float  # time.monotonic() when it was accepted.
@@ -46,10 +48,13 @@ class StoredPayout:
 
 
 def utc_timestamp() -> str:
+    """Now, as Xendit prints times: 2026-12-27T17:00:00Z."""
     return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 class PayoutStore:
+    """The payouts the fake bank has accepted, kept in memory and safe across threads."""
+
     def __init__(self, on_accept: Callable[[StoredPayout], None] | None = None) -> None:
         # Called once for each newly accepted payout (to schedule its webhooks); None: no hook.
         self._on_accept = on_accept
@@ -72,7 +77,13 @@ class PayoutStore:
                 return earlier.accepted if earlier.request == request else None
             accepted = self._accept(request)
             accepted_on = datetime.fromisoformat(accepted.created)
-            stored = StoredPayout(accepted, request, time.monotonic(), plan, accepted_on)
+            stored = StoredPayout(
+                accepted=accepted,
+                request=request,
+                accepted_at=time.monotonic(),
+                plan=plan,
+                accepted_on=accepted_on,
+            )
             self._by_key[key] = stored
             self._by_id[stored.accepted.payout_id] = stored
         if self._on_accept is not None:
@@ -91,8 +102,13 @@ class PayoutStore:
         )
 
     def transactions_for(self, reference_id: str) -> list[Transaction]:
+        """The transactions of the payouts sent with this reference."""
         with self._lock:
-            matches = [s for s in self._by_id.values() if s.accepted.reference_id == reference_id]
+            matches = [
+                stored
+                for stored in self._by_id.values()
+                if stored.accepted.reference_id == reference_id
+            ]
         return [self._transaction(stored) for stored in matches]
 
     def transactions_created(

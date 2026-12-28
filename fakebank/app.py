@@ -53,6 +53,8 @@ MAX_PAGE_SIZE: Final = 50
 
 
 class FakeBankSettings(BaseSettings):
+    """How the fake bank behaves, from FAKEBANK_* environment variables."""
+
     model_config = SettingsConfigDict(env_prefix="FAKEBANK_")
 
     # BI-FAST takes about 15 minutes in real life (02, §4); a demo shouldn't wait that long.
@@ -114,10 +116,15 @@ def error_response(status_code: int, error_code: str, message: str) -> JSONRespo
 
 
 def timings_for(request: CreatePayoutRequest, now: datetime, settings: FakeBankSettings) -> Timings:
+    """How long this payout takes, longer when RTGS must wait for the next business day."""
     amount = request.payout_details.destination_amount
     is_queued = waits_for_next_business_day(amount, now, set(settings.holidays))
     settle = settings.queued_settle_seconds if is_queued else settings.settle_after_seconds
-    return Timings(settle, settings.reverse_after_seconds, settings.late_webhook_seconds)
+    return Timings(
+        settle_after_seconds=settle,
+        reverse_after_seconds=settings.reverse_after_seconds,
+        late_webhook_seconds=settings.late_webhook_seconds,
+    )
 
 
 def add_transaction_list(app: FastAPI, store: PayoutStore) -> None:

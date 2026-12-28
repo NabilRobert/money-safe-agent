@@ -27,6 +27,8 @@ TEST_MODE_PAYOUT_FEE = 2_500
 
 
 class Scenario(BaseModel):
+    """What happens to one payout to the account."""
+
     # The payout's last status. A plain string, so a test can send one Xendit doesn't
     # have; REVERSED means SUCCEEDED first, then REVERSED.
     final_status: str = "SUCCEEDED"
@@ -39,6 +41,8 @@ class Scenario(BaseModel):
 
 
 class AccountSetup(BaseModel):
+    """How payouts to one account behave, as a test sets it up."""
+
     # The account holder's name as the bank knows it. A payout naming someone else fails
     # with ACCOUNT_NAME_MISMATCH. None: any name is accepted.
     holder_name: str | None = None
@@ -51,6 +55,8 @@ def is_same_name(known: str, given: str) -> bool:
 
 
 class ScenarioBook:
+    """Every account's setup, and which scenario each payout reference was given."""
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._accounts: dict[str, AccountSetup] = {}
@@ -82,11 +88,13 @@ class ScenarioBook:
             return scenario.accept_fault
 
     def _take_next(self, request: CreatePayoutRequest) -> Scenario:
+        """The account's next scenario, or a name mismatch when the holder isn't known."""
         details = request.recipient.account_details
         setup = self._accounts.get(details.account_number, AccountSetup())
         taken = self._payouts_taken.get(details.account_number, 0)
         self._payouts_taken[details.account_number] = taken + 1
-        scenario = setup.scenarios[min(taken, len(setup.scenarios) - 1)]
+        last_index = len(setup.scenarios) - 1
+        scenario = setup.scenarios[min(taken, last_index)]  # The last one repeats.
         known_name = setup.holder_name
         if known_name is not None and not is_same_name(known_name, details.account_holder_name):
             return scenario.model_copy(
