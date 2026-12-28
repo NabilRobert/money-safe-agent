@@ -19,7 +19,8 @@ uv run --env-file docgen/macos.env money-safe-docgen generate
 
 (`--env-file` is only needed on macOS; see "Traps" below.) It writes
 `data/devset-v1/dev-NNN/` folders, which git ignores. Each holds `answer.json` and the
-documents.
+documents. `--split test` builds the 280-pack eval set into `data/evalset-v1/` instead;
+look at those only to check the generator, never to tune the app.
 
 ```mermaid
 flowchart LR
@@ -66,10 +67,12 @@ flowchart LR
    invoice, `render.first_page_image` rasterises the PDF and `noise.add_noise` adds
    seeded scanner or phone damage. The result is saved as `invoice.png`.
 
-**The committed record.** `evals/devset-v1/manifest.json` lists each pack's id, case,
-seed and a SHA-256 of its answer key. A test rebuilds the split and compares, so any
-change to the generator that changes a pack fails CI until the manifest is rewritten on
-purpose (`money-safe-docgen write-manifest`). The rendered files are never committed.
+**The committed record.** `evals/devset-v1/manifest.json` (and `evals/evalset-v1/` for
+the test split) lists each pack's id, case, seed and a SHA-256 of its answer key. A test
+rebuilds each split and compares, so any change to the generator that changes a pack
+fails CI until the manifest is rewritten on purpose (`money-safe-docgen write-manifest
+--split dev|test`). A new test manifest also needs new eval runs
+([guide](guide.md#the-eval-gate)). The rendered files are never committed.
 
 ## What each case does to the pack
 
@@ -109,7 +112,7 @@ styles, layouts and languages are drawn at random across all cases.
 | Surat jalan, BAST | The delivery note for goods; the signed handover record for a service | `delivery.html.j2` |
 | e-meterai | The Rp10.000 stamp duty on documents above Rp5.000.000 | `Invoice.has_e_meterai` |
 | Terbilang | The total spelled out in words under the figures | `docgen/formats.py: terbilang` |
-| Dev split | The 60 packs for tuning prompts and rules; the test split (280) comes later | `docgen/splits.py` |
+| Dev split, test split | The 60 packs for tuning prompts and rules; the 280 packs of the eval set, never used for tuning | `docgen/splits.py` |
 | Manifest | The committed list of dev packs with a hash of each answer key | `evals/devset-v1/manifest.json` |
 | Deliberate break | A rule a case breaks on purpose; any other broken rule is a bug | `docgen/rules.py: DELIBERATE_BREAKS` |
 
