@@ -1,5 +1,6 @@
 """The Xendit client against Xendit's real test mode (slice 6, D32): the same calls the
-workflow makes, and the questions the docs left open.
+workflow makes, the questions the docs left open, the documented forced failures, and
+the period listing the nightly reconciliation reads (D33).
 
 Skipped without XENDIT_TEST_SECRET_KEY (tests/xendit_test_mode.py says how to run them).
 Each test makes new test-mode payouts; nothing is cleaned up, because Xendit has no
@@ -8,13 +9,18 @@ delete and test mode moves no money.
 
 import uuid
 from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from app.providers.xendit import XenditClient
-from app.providers.xendit_schemas import ProviderError
+from app.providers.xendit_schemas import Payout, ProviderError, Transaction
 from tests.xendit_test_mode import (
+    FAILURE_SETTLE_SECONDS,
+    FORCED_FAILURES,
+    ORDINARY_ACCOUNT_NUMBER,
     SETTLE_SECONDS,
     TEST_AMOUNT,
     client_settings,
@@ -25,7 +31,11 @@ from tests.xendit_test_mode import (
     xendit_key_or_skip,
 )
 
-pytestmark = pytest.mark.timeout(SETTLE_SECONDS + 60)
+# The forced-failure batch waits longest; every other test waits SETTLE_SECONDS at most.
+pytestmark = pytest.mark.timeout(FAILURE_SETTLE_SECONDS + 60)
+# Room either side of the batch's sending, for the clocks of this machine and Xendit's.
+CLOCK_SLACK = timedelta(minutes=1)
+ORDINARY = "succeeds"  # The batch's key for its ordinary payout.
 
 
 @pytest.fixture(scope="module")
@@ -101,3 +111,74 @@ def test_settled_payout_is_still_found_by_its_reference_id(client: XenditClient)
 
 def test_unknown_reference_id_finds_nothing(client: XenditClient) -> None:
     assert client.find_payout_id(f"never-sent-{uuid.uuid4()}") is None
+
+
+@dataclass(frozen=True)
+class SentBatch:
+    """One ordinary payout and one to each magic account, sent together, all final."""
+
+    ordinary: Payout
+    failures: dict[str, Payout]  # By the failure code the account should force.
+    listed: dict[str, Transaction]  # The period's transactions, by reference.
+
+
+@pytest.fixture(scope="module")
+def sent_batch(client: XenditClient) -> SentBatch:
+    starts_at = datetime.now(UTC) - CLOCK_SLACK
+    accounts = {ORDINARY: ORDINARY_ACCOUNT_NUMBER} | {
+        forced.failure_code: forced.account_number for forced in FORCED_FAILURES
+    }
+    sent: dict[str, Payout] = {}
+    for outcome, account_number in accounts.items():
+        reference_id = new_reference_id()
+        request = payout_request(reference_id, account_number=account_number)
+        sent[outcome] = client.create_payout(request, idempotency_key=reference_id)
+    # One listing per poll, not one read per payout: five reads every few seconds drew
+    # 429 Too Many Requests from test mode (D33).
+    references = {payout.reference_id for payout in sent.values()}
+    listed = wait_until(
+        lambda: list_by_reference(client, starts_at),
+        lambda found: all(
+            reference in found and found[reference].status != "PENDING" for reference in references
+        ),
+        FAILURE_SETTLE_SECONDS,
+    )
+    final = {outcome: client.get_payout(payout.payout_id) for outcome, payout in sent.items()}
+    ordinary = final.pop(ORDINARY)
+    return SentBatch(ordinary, final, listed)
+
+
+def list_by_reference(client: XenditClient, starts_at: datetime) -> dict[str, Transaction]:
+    listing = client.list_transactions(starts_at, datetime.now(UTC) + CLOCK_SLACK)
+    return {transaction.reference_id: transaction for transaction in listing}
+
+
+def test_magic_accounts_fail_with_their_documented_codes(sent_batch: SentBatch) -> None:
+    found = {
+        code: (payout.status, payout.failure_code) for code, payout in sent_batch.failures.items()
+    }
+    assert found == {
+        forced.failure_code: ("FAILED", forced.failure_code) for forced in FORCED_FAILURES
+    }
+
+
+def test_period_listing_shows_a_settled_payout_with_its_fee_and_vat(sent_batch: SentBatch) -> None:
+    settled = sent_batch.listed[sent_batch.ordinary.reference_id]
+    assert (settled.type, settled.status, settled.cashflow) == (
+        "DISBURSEMENT",
+        "SUCCESSFUL",
+        "MONEY_OUT",
+    )
+    assert (settled.fee.xendit_fee, settled.fee.value_added_tax, settled.fee.status) == (
+        2_500,
+        275,
+        "COMPLETED",
+    )
+    assert settled.net_amount == TEST_AMOUNT + 2_775
+
+
+def test_failed_payout_in_the_listing_is_charged_no_fee(sent_batch: SentBatch) -> None:
+    failed = sent_batch.listed[sent_batch.failures["INVALID_DESTINATION"].reference_id]
+    assert failed.status == "FAILED"
+    assert failed.fee.xendit_fee == 0
+    assert failed.net_amount == TEST_AMOUNT
