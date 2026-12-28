@@ -28,6 +28,12 @@ export class ApiError extends Error {
   }
 }
 
+// What to show a person when a request or step fails: an ApiError's detail, or the error's
+// own message.
+export function messageOf(failure: unknown): string {
+  return failure instanceof Error ? failure.message : String(failure)
+}
+
 async function errorOf(response: Response): Promise<ApiError> {
   const body: unknown = await response.json().catch(() => null)
   const problem = problemSchema.safeParse(body)

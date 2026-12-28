@@ -118,7 +118,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 
 | Folder | What it does |
 |---|---|
-| `web/` | The approval screen (Vue 3): the page (`src/pages/ApprovalPage.vue`), its parts (`src/components/`), the API calls and rules (`src/lib/`), its words (`src/i18n/en.ts`) |
+| `web/` | The approval screen (Vue 3): the pages (`src/pages/ApprovalPage.vue`, `ReconciliationPage.vue`), its parts (`src/components/`), the API calls and rules (`src/lib/`), its words (`src/i18n/en.ts`) |
 | `app/packs/` | Taking a pack in (`intake.py`), finding the buyer's records (`records.py`), drafting the payout (`drafting.py`), pages drawn for the screen (`pages.py`) |
 | `app/agent/` | The agent: which documents it reads (`runner.py`), the LangGraph graph (`graph.py`), the model call (`reader.py`), its client to the gateway (`tools_client.py`) |
 | `app/tools/` | The agent's six tools as an MCP server (`server.py`), their lookups and `draft_payout` (`lookups.py`, `drafting.py`), served for the gateway only (`http.py`) |
@@ -128,7 +128,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `app/payouts/` | Approval and flags (`approvals.py`), the payout workflows (`workflow.py`, `event_workflow.py`, DBOS), the state machine (`states.py`, `outcomes.py`, `progress.py`), attempts, hand entry |
 | `app/suppliers/`, `app/purchasing/`, `app/people/` | Supplier records and bank changes; POs, receipts and paid invoices; users and sign-in |
 | `app/ledger/` | The double-entry tables, `post_payout_entry` and `post_fee_entry` |
-| `app/reconcile/` | The nightly reconciliation: the WIB day (`period.py`), the books' side (`books.py`), the matching rules (`matching.py`), one run (`run.py`), the DBOS schedule (`workflow.py`) |
+| `app/reconcile/` | The nightly reconciliation: the WIB day (`period.py`), the books' side (`books.py`), the matching rules (`matching.py`), one run (`run.py`), the DBOS schedule (`workflow.py`), reading runs back for the API (`report.py`) |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
 | `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)); serves the built screen at `/` (`screen.py`) |
 | `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `tools`, `create-user`, `create-payout`, `pending-workflows`, `reconcile` |
