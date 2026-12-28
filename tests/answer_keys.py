@@ -21,6 +21,7 @@ NOTED_ACCOUNT = r"\b\d{10,15}\b"
 
 
 def mention(account: BankAccount) -> AccountMention:
+    """The account as a reading names it."""
     return AccountMention(
         account_number=account.account_number,
         bank_name=account.bank_name,

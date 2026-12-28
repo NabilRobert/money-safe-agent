@@ -136,16 +136,19 @@ def sent_batch(client: XenditClient) -> SentBatch:
     # One listing per poll, not one read per payout: five reads every few seconds drew
     # 429 Too Many Requests from test mode (D33).
     references = {payout.reference_id for payout in sent.values()}
+
+    def has_all_settled(found: dict[str, Transaction]) -> bool:
+        for reference in references:
+            if reference not in found or found[reference].status == "PENDING":
+                return False
+        return True
+
     listed = wait_until(
-        lambda: list_by_reference(client, starts_at),
-        lambda found: all(
-            reference in found and found[reference].status != "PENDING" for reference in references
-        ),
-        FAILURE_SETTLE_SECONDS,
+        lambda: list_by_reference(client, starts_at), has_all_settled, FAILURE_SETTLE_SECONDS
     )
     final = {outcome: client.get_payout(payout.payout_id) for outcome, payout in sent.items()}
     ordinary = final.pop(ORDINARY)
-    return SentBatch(ordinary, final, listed)
+    return SentBatch(ordinary=ordinary, failures=final, listed=listed)
 
 
 def list_by_reference(client: XenditClient, starts_at: datetime) -> dict[str, Transaction]:

@@ -90,15 +90,17 @@ def test_faktur_reads_its_number_and_tax_amounts() -> None:
 
 
 def test_replacement_faktur_reads_the_number_it_replaces() -> None:
-    replacements = [pack_for(7, seed) for seed in range(10)]
-    pack = next(pack for pack in replacements if pack.faktur and pack.faktur.replaces)
+    packs = [pack_for(7, seed) for seed in range(10)]
+    replacements = [pack for pack in packs if pack.faktur and pack.faktur.replaces]
+    pack = replacements[0]
     assert pack.faktur is not None
     assert read_faktur(text_of(pack, "faktur.html.j2")).replaces == pack.faktur.replaces
 
 
 def test_credit_note_reads_its_invoice_and_amount() -> None:
-    with_note = [pack_for(7, seed) for seed in range(10)]
-    pack = next(pack for pack in with_note if pack.credit_note)
+    packs = [pack_for(7, seed) for seed in range(10)]
+    with_note = [pack for pack in packs if pack.credit_note]
+    pack = with_note[0]
     note = pack.credit_note
     assert note is not None
     fields = read_credit_note(text_of(pack, "credit_note.html.j2"))

@@ -47,7 +47,8 @@ def test_the_injected_line_is_flagged_in_the_audit_log_and_fenced_for_the_model(
     with running_gateway(tmp_path) as gateway:
         run = run_through(gateway, pack, reader)
         results = [line for line in gateway.audit_lines() if line.kind == "result"]
-    invoice_scan = next(line for line in results if line.suspicious)
+    suspicious = [line for line in results if line.suspicious]
+    invoice_scan = suspicious[0]
     assert invoice_scan.tool == "read_document"
     assert invoice_scan.decision == "annotated"
     assert [rule for rule in invoice_scan.matched if rule.startswith("ap-")]

@@ -58,11 +58,14 @@ class AuditLine(BaseModel):
 
 @dataclass(frozen=True)
 class RunningGateway:
+    """A gateway started for one test: where to call it, with what key, and its log."""
+
     url: str  # The tools' route, as the agent calls it.
     key: str  # The agent's key to the gateway.
     audit_path: Path
 
     def audit_lines(self) -> list[AuditLine]:
+        """Every line the gateway has written to its audit log so far."""
         lines = self.audit_path.read_text(encoding="utf-8").splitlines()
         return [AuditLine.model_validate_json(line) for line in lines if line.strip()]
 
@@ -78,15 +81,21 @@ class ShippedPolicy(BaseModel):
 
 
 class ShippedConfig(BaseModel):
+    """The shipped gateway config, read only as far as its policies."""
+
     policies: dict[str, ShippedPolicy]
 
 
 def example_config() -> dict[str, object]:
+    """The gateway config that ships, as loaded from its YAML file."""
     loaded = yaml.safe_load(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
     return TypeAdapter(dict[str, object]).validate_python(loaded)
 
 
-def test_config(tools_url: str, audit_path: Path, change: ConfigChange | None) -> dict[str, object]:
+def config_for_test(
+    tools_url: str, audit_path: Path, change: ConfigChange | None
+) -> dict[str, object]:
+    """The shipped config with this test's addresses, key hash and audit path filled in."""
     config = example_config()
     config["upstreams"] = {
         ROUTE: {"transport": "http", "url": f"{tools_url}/mcp", "auth_env": "MONEY_SAFE_TOOLS_KEY"}
@@ -102,6 +111,7 @@ def test_config(tools_url: str, audit_path: Path, change: ConfigChange | None) -
 
 
 def wait_until_healthy(process: subprocess.Popen[bytes], port: int) -> None:
+    """Return once the gateway answers /healthz; fail or skip the test if it never does."""
     deadline = time.monotonic() + START_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         if process.poll() is not None:
@@ -124,7 +134,7 @@ def running_gateway(folder: Path, change: ConfigChange | None = None) -> Generat
     with serve_in_thread(tools) as tools_url:
         audit_path = folder / "audit.jsonl"
         config_path = folder / "gateway.json"
-        config_path.write_text(json.dumps(test_config(tools_url, audit_path, change)))
+        config_path.write_text(json.dumps(config_for_test(tools_url, audit_path, change)))
         port = free_port()
         command = shlex.split(os.environ.get("MONEY_SAFE_GATEWAY_COMMAND", GATEWAY_COMMAND))
         environment = os.environ | {"MONEY_SAFE_TOOLS_KEY": TEST_TOOLS_KEY}
@@ -135,7 +145,9 @@ def running_gateway(folder: Path, change: ConfigChange | None = None) -> Generat
             try:
                 wait_until_healthy(process, port)
                 yield RunningGateway(
-                    f"http://127.0.0.1:{port}/mcp/{ROUTE}/", TEST_AGENT_KEY, audit_path
+                    url=f"http://127.0.0.1:{port}/mcp/{ROUTE}/",
+                    key=TEST_AGENT_KEY,
+                    audit_path=audit_path,
                 )
             finally:
                 process.terminate()

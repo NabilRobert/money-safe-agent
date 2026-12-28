@@ -28,8 +28,15 @@ REVERSED: Final = frozenset({"reserved", "settled", "reversed"})
 def books(
     events: frozenset[str], attempt_number: int = 1, payout_id: uuid.UUID | None = None
 ) -> AttemptBooks:
-    payout = payout_id or uuid.uuid4()
-    return AttemptBooks(payout, attempt_number, f"{payout}-{attempt_number}", AMOUNT, events)
+    """One attempt as the books record it; a new payout unless `payout_id` names one."""
+    payout = uuid.uuid4() if payout_id is None else payout_id
+    return AttemptBooks(
+        payout_id=payout,
+        attempt_number=attempt_number,
+        reference_id=f"{payout}-{attempt_number}",
+        amount=AMOUNT,
+        events=events,
+    )
 
 
 def transaction(

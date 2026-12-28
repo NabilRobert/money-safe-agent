@@ -42,7 +42,9 @@ def test_payout_is_found_by_reference_id() -> None:
     bank = TestClient(create_app(FakeBankSettings(settle_after_seconds=0)))
     created = bank.post("/v3/payouts", json=PAYOUT_BODY).json()
     found = bank.get("/transactions", params={"reference_id": REFERENCE_ID})
-    assert [t["product_id"] for t in found.json()["data"]] == [created["payout_id"]]
+    assert [transaction["product_id"] for transaction in found.json()["data"]] == [
+        created["payout_id"]
+    ]
 
 
 def test_routing_type_xendit_does_not_have_is_refused() -> None:
@@ -60,6 +62,6 @@ def test_settled_payout_is_still_found_by_reference_id() -> None:
     created = bank.post("/v3/payouts", json=PAYOUT_BODY).json()
     found = bank.get("/transactions", params={"reference_id": REFERENCE_ID})
     transactions = TransactionList.model_validate_json(found.content).data
-    assert [(t.product_id, t.status) for t in transactions] == [
+    assert [(transaction.product_id, transaction.status) for transaction in transactions] == [
         (created["payout_id"], "SUCCESSFUL")
     ]

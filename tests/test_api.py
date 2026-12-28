@@ -39,14 +39,13 @@ def webhook_body(reference_id: str, provider_payout_id: str) -> str:
 
 
 def stored_events(session: Session, provider_payout_id: str) -> int:
-    return (
-        session.scalar(
-            select(func.count())
-            .select_from(ProviderEvent)
-            .where(ProviderEvent.provider_payout_id == provider_payout_id)
-        )
-        or 0
+    """How many webhook events are stored for this provider payout."""
+    counted = (
+        select(func.count())
+        .select_from(ProviderEvent)
+        .where(ProviderEvent.provider_payout_id == provider_payout_id)
     )
+    return session.scalars(counted).one()
 
 
 def post_webhook(body: str, token: str | None = TEST_CALLBACK_TOKEN) -> int:

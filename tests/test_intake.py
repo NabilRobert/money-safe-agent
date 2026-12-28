@@ -10,7 +10,10 @@ PNG = b"\x89PNG\r\n\x1a\n..."
 
 
 def invoice(content: bytes = PDF, media_type: str = "application/pdf") -> UploadedFile:
-    return UploadedFile("invoice", "invoice.pdf", media_type, content)
+    """An invoice upload with these bytes, declared as this media type."""
+    return UploadedFile(
+        kind="invoice", filename="invoice.pdf", media_type=media_type, content=content
+    )
 
 
 def test_the_type_comes_from_the_bytes() -> None:
@@ -20,14 +23,26 @@ def test_the_type_comes_from_the_bytes() -> None:
 
 
 def test_a_pack_with_one_invoice_is_accepted() -> None:
-    check_files([invoice(), UploadedFile("faktur", "faktur.png", "image/png", PNG)])
+    check_files(
+        [
+            invoice(),
+            UploadedFile(kind="faktur", filename="faktur.png", media_type="image/png", content=PNG),
+        ]
+    )
 
 
 @pytest.mark.parametrize(
     ("files", "message"),
     [
         ([], "1 to 10 files"),
-        ([UploadedFile("faktur", "f.pdf", "application/pdf", PDF)], "exactly one invoice"),
+        (
+            [
+                UploadedFile(
+                    kind="faktur", filename="f.pdf", media_type="application/pdf", content=PDF
+                )
+            ],
+            "exactly one invoice",
+        ),
         ([invoice(), invoice()], "exactly one invoice"),
         ([invoice(b"<html>", "application/pdf")], "isn't a PDF, PNG or JPEG"),
         ([invoice(b"")], "empty or over"),

@@ -55,6 +55,8 @@ SETTLE_WAIT_SECONDS: Final = 1.0
 
 @dataclass(frozen=True)
 class SeededDay:
+    """The four payouts paid for the day, the first run over it, and its period."""
+
     clean: UUID
     duplicate: UUID
     reversal: UUID
@@ -124,8 +126,15 @@ def seeded_day(dbos_launched: None, own_fakebank: str) -> SeededDay:  # noqa: AR
         reversal, _ = pay(session, own_fakebank, {"final_status": "REVERSED", "webhooks": "lost"})
         dearer, _ = pay(session, own_fakebank, {"payout_fee": DEARER_FEE})
     time.sleep(SETTLE_WAIT_SECONDS)
-    period = ReportPeriod(starts_at, datetime.now(UTC) + timedelta(seconds=1))
-    return SeededDay(clean, duplicate, reversal, dearer, run(period), period)
+    period = ReportPeriod(starts_at=starts_at, ends_before=datetime.now(UTC) + timedelta(seconds=1))
+    return SeededDay(
+        clean=clean,
+        duplicate=duplicate,
+        reversal=reversal,
+        dearer=dearer,
+        result=run(period),
+        period=period,
+    )
 
 
 def kinds_by_payout(result: RunResult) -> dict[UUID | None, list[str]]:
@@ -178,9 +187,8 @@ def test_running_the_same_period_again_books_no_fee_twice(seeded_day: SeededDay)
     again = run(seeded_day.period)
     assert again.fees_booked == 0
     assert again.books_money_out == seeded_day.result.books_money_out
-    assert sorted(f.kind for f in again.findings) == sorted(
-        f.kind for f in seeded_day.result.findings
-    )
+    kinds_again = sorted(finding.kind for finding in again.findings)
+    assert kinds_again == sorted(finding.kind for finding in seeded_day.result.findings)
 
 
 def test_paid_payout_listed_in_another_days_report_is_not_missing(seeded_day: SeededDay) -> None:
