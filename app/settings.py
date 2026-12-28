@@ -23,6 +23,9 @@ DEFAULT_MAX_WAIT_SECONDS = 4 * 24 * 3600.0
 DEFAULT_RETRY_DELAY_SECONDS = 3600.0
 DEFAULT_MAX_ATTEMPTS = 3
 DEFAULT_PROVIDER_TIMEOUT_SECONDS = 30.0
+# Xendit test mode charged Rp2.500 per settled payout, plus 11% VAT (D33).
+DEFAULT_PROVIDER_PAYOUT_FEE = 2_500
+DEFAULT_PROVIDER_FEE_VAT_PERCENT = 11
 
 
 class Settings(BaseSettings):
@@ -45,6 +48,10 @@ class Settings(BaseSettings):
     payout_max_wait_seconds: float = Field(default=DEFAULT_MAX_WAIT_SECONDS, gt=0)
     payout_retry_delay_seconds: float = Field(default=DEFAULT_RETRY_DELAY_SECONDS, ge=0)
     payout_max_attempts: int = Field(default=DEFAULT_MAX_ATTEMPTS, ge=1)
+    # The fee agreed with the provider per payout, before VAT, and the VAT rate on it. The
+    # nightly reconciliation reports any fee charged that differs (D33).
+    provider_payout_fee: int = Field(default=DEFAULT_PROVIDER_PAYOUT_FEE, ge=0)
+    provider_fee_vat_percent: int = Field(default=DEFAULT_PROVIDER_FEE_VAT_PERCENT, ge=0, le=100)
     # DBOS resumes an unfinished workflow only under the version that started it. Pinned
     # here instead of DBOS's default (a hash of the code), so a deploy that doesn't change
     # the workflows' steps still resumes them. Bump it only when the steps change, after

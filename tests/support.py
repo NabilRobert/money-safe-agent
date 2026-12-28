@@ -6,6 +6,7 @@ All data is made up: "CONTOH" (example) names and account numbers no bank issues
 
 import time
 import uuid
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 import httpx
@@ -88,7 +89,7 @@ def new_account_number() -> str:
 def set_up_account(
     fakebank_url: str,
     account_number: str,
-    scenarios: list[dict[str, str]],
+    scenarios: Sequence[Mapping[str, str | int]],
     holder_name: str | None = None,
 ) -> None:
     """Tell the fake bank how payouts to this account behave (fakebank/scenarios.py)."""

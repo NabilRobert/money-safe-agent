@@ -33,11 +33,16 @@ class AccountCode(StrEnum):
     UTANG_USAHA = "utang_usaha"  # Accounts payable: what we owe suppliers.
     KLIRING_PAYOUT = "kliring_payout"  # Clearing: sent to the provider, result not yet known.
     SALDO_PROVIDER = "saldo_provider"  # Our balance held at the payout provider.
+    # The provider's fee for a payout, and the VAT on it, which can be claimed back.
+    BEBAN_ADMINISTRASI_BANK = "beban_administrasi_bank"
+    PPN_MASUKAN = "ppn_masukan"
 
 
 # What happened to one payout attempt: reserved when it is sent, then settled on
-# SUCCEEDED or released on FAILED. Reversal comes with slice 2.
-LedgerEvent = Literal["reserved", "settled", "released", "reversed"]
+# SUCCEEDED or released on FAILED, and reversed if the bank sends the money back. The
+# nightly reconciliation books the provider's fee (D33).
+PayoutEvent = Literal["reserved", "settled", "released", "reversed"]
+LedgerEvent = PayoutEvent | Literal["fee"]
 
 
 class Account(Base):
@@ -58,7 +63,7 @@ class JournalEntry(Base):
             "payout_id", "attempt_number", "event", name="one_posting_per_attempt_event"
         ),
         CheckConstraint(
-            "event IN ('reserved', 'settled', 'released', 'reversed')", name="known_event"
+            "event IN ('reserved', 'settled', 'released', 'reversed', 'fee')", name="known_event"
         ),
     )
 

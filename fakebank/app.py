@@ -20,17 +20,22 @@ State lives in memory, so restarting the fake bank forgets every payout.
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
-from typing import Annotated
+from typing import Annotated, Final
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, Header, Query
 from fastapi.responses import JSONResponse
+from pydantic import AwareDatetime
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.providers.xendit_schemas import (
     CreatePayoutRequest,
+    PageLink,
     Payout,
     ProviderError,
+    Transaction,
     TransactionList,
+    utc_query_time,
 )
 from fakebank.scenarios import AccountSetup, ScenarioBook
 from fakebank.store import PayoutStore
@@ -42,6 +47,9 @@ DUPLICATE_KEY_MESSAGE = (
     "different request, please use another idempotency key."
 )
 SERVER_ERROR_MESSAGE = "An unexpected error occurred. Our team has been notified."
+# Xendit's list returns 10 by default and refuses more than 50 (D33).
+DEFAULT_PAGE_SIZE: Final = 10
+MAX_PAGE_SIZE: Final = 50
 
 
 class FakeBankSettings(BaseSettings):
@@ -64,6 +72,35 @@ class FakeBankSettings(BaseSettings):
     callback_token: str = ""
 
 
+def request_query(
+    created_from: datetime | None, created_to: datetime | None, limit: int
+) -> dict[str, str]:
+    """The filters a next-page link repeats, as Xendit's links do."""
+    query = {"limit": str(limit)}
+    if created_from is not None:
+        query["created[gte]"] = utc_query_time(created_from)
+    if created_to is not None:
+        query["created[lte]"] = utc_query_time(created_to)
+    return query
+
+
+def page_of(
+    found: list[Transaction], limit: int, after_id: str | None, query: dict[str, str]
+) -> TransactionList:
+    """One page of `found`, starting after the transaction `after_id`."""
+    start = 0
+    if after_id is not None:
+        ids = [transaction.id for transaction in found]
+        start = ids.index(after_id) + 1 if after_id in ids else len(found)
+    page = found[start : start + limit]
+    has_more = start + limit < len(found)
+    links: list[PageLink] = []
+    if has_more:
+        href = "/transactions?" + urlencode({"after_id": page[-1].id, **query})
+        links.append(PageLink(href=href, rel="next"))
+    return TransactionList(has_more=has_more, data=page, links=links)
+
+
 def utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -78,6 +115,24 @@ def timings_for(request: CreatePayoutRequest, now: datetime, settings: FakeBankS
     is_queued = waits_for_next_business_day(amount, now, set(settings.holidays))
     settle = settings.queued_settle_seconds if is_queued else settings.settle_after_seconds
     return Timings(settle, settings.reverse_after_seconds, settings.late_webhook_seconds)
+
+
+def add_transaction_list(app: FastAPI, store: PayoutStore) -> None:
+    """`GET /transactions`, the list the submit step and the reconciliation read."""
+
+    @app.get("/transactions")
+    def list_transactions(
+        reference_id: Annotated[str | None, Query(min_length=1)] = None,
+        created_from: Annotated[AwareDatetime | None, Query(alias="created[gte]")] = None,
+        created_to: Annotated[AwareDatetime | None, Query(alias="created[lte]")] = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+        after_id: str | None = None,
+    ) -> TransactionList:
+        """Xendit's list: by reference, or by creation time, newest first, in pages."""
+        if reference_id is not None:
+            return TransactionList(has_more=False, data=store.transactions_for(reference_id))
+        found = store.transactions_created(created_from, created_to)
+        return page_of(found, limit, after_id, request_query(created_from, created_to, limit))
 
 
 def create_app(settings: FakeBankSettings, clock: Callable[[], datetime] = utc_now) -> FastAPI:
@@ -113,9 +168,7 @@ def create_app(settings: FakeBankSettings, clock: Callable[[], datetime] = utc_n
             return error_response(404, "DATA_NOT_FOUND", "Payout not found")
         return payout
 
-    @fakebank.get("/transactions")
-    def list_transactions(reference_id: Annotated[str, Query(min_length=1)]) -> TransactionList:
-        return TransactionList(has_more=False, data=store.transactions_for(reference_id))
+    add_transaction_list(fakebank, store)
 
     @fakebank.put("/control/accounts/{account_number}", status_code=204)
     def set_up_account(account_number: str, setup: AccountSetup) -> None:

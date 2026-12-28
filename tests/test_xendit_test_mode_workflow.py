@@ -1,7 +1,7 @@
 """Slice 2's workflow tests, run against Xendit's test mode instead of the fake bank, for
-the cases test mode can produce (slice 6, D32): a payout paid, and the same payout run
-three times sent and posted once. Test mode's forced failures never finish
-(tests/xendit_test_mode.py), so failures stay with the fake bank.
+the cases test mode can produce (slice 6, D32): a payout paid, the same payout run three
+times sent and posted once, a temporary error retried under a new key each time, and a
+final failure not retried. Then a reconciliation of a test-mode payout (D33).
 
 DBOS runs in this process against a throwaway database, as in test_payout_workflow.py;
 only the provider changes. Test mode sends its webhooks to a URL set in the dashboard,
@@ -12,6 +12,7 @@ Skipped without XENDIT_TEST_SECRET_KEY (tests/xendit_test_mode.py says how to ru
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
@@ -19,15 +20,20 @@ import pytest
 from dbos import DBOS, SetWorkflowID, WorkflowHandle
 from sqlalchemy.orm import Session
 
+from app.db import get_sessionmaker
 from app.payouts.hand_entry import insert_approved_payout
 from app.payouts.workflow import pay_payout
+from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import TransactionList
+from app.reconcile.period import ReportPeriod
+from app.reconcile.run import reconcile_period, tariff_from
 from app.settings import get_settings
 from tests.support import account_balances, example_payout, posted_events
 from tests.xendit_test_mode import (
+    FAILURE_SETTLE_SECONDS,
+    FORCED_FAILURES,
     ORDINARY_ACCOUNT_NUMBER,
     POLL_SECONDS,
-    SETTLE_SECONDS,
     TEST_AMOUNT,
     TEST_BANK_BIC,
     TIMEOUT_SECONDS,
@@ -37,10 +43,14 @@ from tests.xendit_test_mode import (
 
 PAID = ["reserved", "settled"]
 PAID_BALANCES = {"utang_usaha": TEST_AMOUNT, "kliring_payout": 0, "saldo_provider": -TEST_AMOUNT}
+ATTEMPTS = 3  # The default payout_max_attempts.
+FAILING_ACCOUNTS = {forced.failure_code: forced.account_number for forced in FORCED_FAILURES}
+CLOCK_SLACK = timedelta(minutes=1)
 
 pytestmark = [
     pytest.mark.usefixtures("xendit_provider"),
-    pytest.mark.timeout(SETTLE_SECONDS + 60),
+    # Each attempt may wait FAILURE_SETTLE_SECONDS; one more covers replies and retries.
+    pytest.mark.timeout((ATTEMPTS + 1) * FAILURE_SETTLE_SECONDS),
 ]
 
 
@@ -59,14 +69,15 @@ def xendit_provider(dbos_launched: None, xendit_key: str) -> Iterator[None]:  # 
         environment.setenv("PROVIDER_TIMEOUT_SECONDS", str(TIMEOUT_SECONDS))
         environment.setenv("PAYOUT_POLL_INTERVAL_SECONDS", str(POLL_SECONDS))
         environment.setenv("PAYOUT_MAX_POLL_INTERVAL_SECONDS", str(POLL_SECONDS))
-        environment.setenv("PAYOUT_MAX_WAIT_SECONDS", str(SETTLE_SECONDS))
+        # A forced failure can take longer than a success to end (D33).
+        environment.setenv("PAYOUT_MAX_WAIT_SECONDS", str(FAILURE_SETTLE_SECONDS))
         get_settings.cache_clear()
         yield
     get_settings.cache_clear()
 
 
-def add_payout(session: Session) -> UUID:
-    entry = replace(example_payout(TEST_AMOUNT, ORDINARY_ACCOUNT_NUMBER), bank_bic=TEST_BANK_BIC)
+def add_payout(session: Session, account_number: str = ORDINARY_ACCOUNT_NUMBER) -> UUID:
+    entry = replace(example_payout(TEST_AMOUNT, account_number), bank_bic=TEST_BANK_BIC)
     payout_id = insert_approved_payout(session, entry)
     session.commit()
     return payout_id
@@ -104,3 +115,38 @@ def test_same_payout_run_three_times_is_sent_and_posted_once(
     assert [handle.get_result() for handle in handles] == ["succeeded"] * 3
     assert posted_events(session, payout_id) == PAID
     assert payouts_at_xendit(xendit_key, f"{payout_id}-1") == 1
+
+
+def test_temporary_error_is_retried_until_the_last_attempt_fails(
+    session: Session, xendit_key: str
+) -> None:
+    """Test mode fails this account every time, so each attempt fails under its own key."""
+    payout_id = add_payout(session, FAILING_ACCOUNTS["TEMPORARY_TRANSFER_ERROR"])
+    assert start_payout_workflow(payout_id).get_result() == "failed"
+    assert posted_events(session, payout_id) == ["reserved", "released"] * ATTEMPTS
+    for attempt_number in range(1, ATTEMPTS + 1):
+        assert payouts_at_xendit(xendit_key, f"{payout_id}-{attempt_number}") == 1
+
+
+def test_final_failure_is_not_retried(session: Session, xendit_key: str) -> None:
+    payout_id = add_payout(session, FAILING_ACCOUNTS["INVALID_DESTINATION"])
+    assert start_payout_workflow(payout_id).get_result() == "failed"
+    assert posted_events(session, payout_id) == ["reserved", "released"]
+    assert payouts_at_xendit(xendit_key, f"{payout_id}-2") == 0
+
+
+def test_paid_payout_reconciles_against_the_test_mode_report(session: Session) -> None:
+    """The period also holds other tests' payouts, which this database never sent; only
+    this payout's findings count here."""
+    starts_at = datetime.now(UTC) - CLOCK_SLACK
+    payout_id = add_payout(session)
+    assert start_payout_workflow(payout_id).get_result() == "succeeded"
+    settings = get_settings()
+    client = XenditClient(settings)
+    try:
+        period = ReportPeriod(starts_at, datetime.now(UTC) + CLOCK_SLACK)
+        result = reconcile_period(get_sessionmaker(), client, period, tariff_from(settings))
+    finally:
+        client.close()
+    assert [found for found in result.findings if found.payout_id == payout_id] == []
+    assert posted_events(session, payout_id) == [*PAID, "fee"]

@@ -1,21 +1,24 @@
 """What the Xendit test-mode tests share: the key, the client settings, and the forced
-outcomes Xendit documents (slice 6, D32).
+failures Xendit documents (slice 6, D32; corrected in D33).
 
 The key is XENDIT_TEST_SECRET_KEY, in the environment or `.env`: a Development key with
 write permission for Money-out. Without it these tests are skipped, unless
 MONEY_SAFE_REQUIRE_XENDIT=1, where a missing key is a failure. CI has no key, so they
 run by hand (README, "Run the Xendit test-mode tests").
 
-Test mode moves no money, and every payout here succeeds. Xendit's "Test scenarios:
-payouts" page lists magic account numbers that should force each failure code, but v3
-payouts to them stayed REQUESTED for over 45 minutes (D32), so failures, reversals,
-timeouts and webhook disorder stay covered by the fake bank alone.
+Test mode moves no money. Magic account numbers from Xendit's "Test scenarios: payouts"
+page force a failure code; any other account succeeds. During Xendit's Indonesia payouts
+disruption of 2026-12-27 those failures took about three hours, then each ended with its
+code; on 2026-12-28 one took five minutes (D33). The page's sanctions-screening holder
+name still succeeds, so it isn't used. Test mode can't produce a reversal, a name
+mismatch, a reply timeout or webhook disorder: those stay with the fake bank alone.
 """
 
 import os
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import pytest
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,6 +46,9 @@ POLL_SECONDS = 3.0
 # How long a test-mode payout may take to reach a final status. Not documented; slice 6's
 # first runs took about 3 minutes (D32).
 SETTLE_SECONDS = 300.0
+# Forced failures take longer: one took 4 min 52 s on 2026-12-28, and others were still
+# REQUESTED after 5 minutes (D33).
+FAILURE_SETTLE_SECONDS = 600.0
 FINAL_STATUSES = frozenset({"SUCCEEDED", "FAILED", "REVERSED", "REJECTED", "CANCELLED"})
 # A made-up account number no magic scenario uses: ten digits, which BNI takes.
 ORDINARY_ACCOUNT_NUMBER = "8800000001"
@@ -52,6 +58,21 @@ ORDINARY_HOLDER_NAME = "CV CONTOH SINAR ABADI"
 # settled in about 3 minutes (D32). If these tests hang in ROUTING, check
 # status.xendit.co before the code.
 TEST_BANK_BIC = "BNINIDJA"
+
+
+@dataclass(frozen=True)
+class ForcedFailure:
+    account_number: str
+    failure_code: str
+
+
+# From Xendit's test scenarios page (read 2026-12-27); each ended as listed (D33).
+FORCED_FAILURES = (
+    ForcedFailure("123456", "TEMPORARY_TRANSFER_ERROR"),
+    ForcedFailure("999999", "REJECTED_BY_CHANNEL"),
+    ForcedFailure("121212", "INVALID_DESTINATION"),
+    ForcedFailure("98018521", "TRANSFER_ERROR"),
+)
 
 
 class XenditTestModeKey(BaseSettings):
@@ -86,14 +107,18 @@ def new_reference_id() -> str:
     return f"{uuid.uuid4()}-1"
 
 
-def payout_request(reference_id: str, description: str = "CONTOH INV-001") -> CreatePayoutRequest:
+def payout_request(
+    reference_id: str,
+    description: str = "CONTOH INV-001",
+    account_number: str = ORDINARY_ACCOUNT_NUMBER,
+) -> CreatePayoutRequest:
     return CreatePayoutRequest(
         reference_id=reference_id,
         recipient=Recipient(
             business_name="CV Contoh Sinar Abadi",
             account_details=AccountDetails(
                 account_holder_name=ORDINARY_HOLDER_NAME,
-                account_number=ORDINARY_ACCOUNT_NUMBER,
+                account_number=account_number,
                 routing_value_1=TEST_BANK_BIC,
             ),
             address=Address(city=EXAMPLE_CITY, street_line_1=EXAMPLE_STREET),

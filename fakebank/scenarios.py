@@ -19,8 +19,11 @@ from app.providers.xendit_schemas import CreatePayoutRequest
 # timeout_after_accept: accepted, but the reply comes after the client gave up.
 # server_error: a 500, with nothing accepted.
 AcceptFault = Literal["none", "timeout_after_accept", "server_error"]
-# How the webhooks for the payout's status changes are delivered.
-WebhookDelivery = Literal["on_time", "late", "duplicate", "out_of_order"]
+# How the webhooks for the payout's status changes are delivered. lost: never, as when
+# Xendit's six retries over a day all fail; only the reconciliation then sees the news.
+WebhookDelivery = Literal["on_time", "late", "duplicate", "out_of_order", "lost"]
+# What Xendit test mode charged per settled payout, before VAT (D33).
+TEST_MODE_PAYOUT_FEE = 2_500
 
 
 class Scenario(BaseModel):
@@ -30,6 +33,9 @@ class Scenario(BaseModel):
     failure_code: str | None = None  # Set with final_status FAILED; None otherwise.
     accept_fault: AcceptFault = "none"
     webhooks: WebhookDelivery = "on_time"
+    # The fee charged once the payout settles; VAT is added on top. Another value seeds
+    # a fee difference for the reconciliation.
+    payout_fee: int = Field(default=TEST_MODE_PAYOUT_FEE, ge=0)
 
 
 class AccountSetup(BaseModel):
