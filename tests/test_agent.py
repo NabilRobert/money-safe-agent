@@ -17,31 +17,40 @@ from openai import pydantic_function_tool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agent.reader import SCHEMAS, FieldReader
+from app.agent.reader import SCHEMAS, FieldReader, ModelAnswer
 from app.agent.runner import AgentRun, documents_to_read, run_agent, run_configured_agent
 from app.agent.tools_client import ApTools
 from app.db import get_sessionmaker
 from app.packs.tables import Document, Pack
 from app.payouts.tables import Payout, PayoutFlag
-from app.reading.fields import AgentKind, AgentReading
+from app.reading.fields import AgentKind
 from app.reading.ladder import read_document
 from app.settings import get_settings
 from app.tools.server import build_server
-from tests.agent_support import GullibleReader, ScriptedReader, SilentReader, stored_pack
+from tests.agent_support import (
+    TEST_SPENDING,
+    GullibleReader,
+    ScriptedReader,
+    SilentReader,
+    stored_pack,
+)
 
 
 class ReaderMissingTheNumber(ScriptedReader):
-    async def read(self, kind: AgentKind, text: str) -> AgentReading | None:
-        reading = await super().read(kind, text)
-        if kind == "invoice" and reading is not None:
-            return reading.model_copy(update={"number": None})
-        return reading
+    async def read(self, kind: AgentKind, text: str) -> ModelAnswer:
+        answer = await super().read(kind, text)
+        if kind == "invoice" and answer.reading is not None:
+            unnumbered = answer.reading.model_copy(update={"number": None})
+            return ModelAnswer(reading=unnumbered, usage=answer.usage)
+        return answer
 
 
 def run_in_process(pack_id: UUID, reader: FieldReader) -> AgentRun:
     async def run() -> AgentRun:
         async with Client(build_server(get_sessionmaker())) as client:
-            return await run_agent(get_sessionmaker(), pack_id, ApTools(client), reader)
+            return await run_agent(
+                get_sessionmaker(), pack_id, ApTools(client), reader, TEST_SPENDING
+            )
 
     return anyio.run(run)
 
