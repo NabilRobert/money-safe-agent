@@ -41,14 +41,19 @@ AGENT_KINDS: Final[dict[str, AgentKind]] = {
 
 @dataclass(frozen=True)
 class AgentRun:
+    """How one agent run on a pack ended."""
+
     drafted: DraftView | None  # None when the run stopped before a draft.
     stopped: str | None  # Why it stopped early; None when it drafted.
     model_calls: int
 
 
 def documents_to_read(session: Session, pack_id: UUID) -> list[DocumentToRead]:
+    """The pack's unread documents of the kinds the agent reads."""
     return [
-        DocumentToRead(document.id, AGENT_KINDS[document.kind], document.filename)
+        DocumentToRead(
+            document_id=document.id, kind=AGENT_KINDS[document.kind], filename=document.filename
+        )
         for document in unread_documents(session, pack_id)
         if document.kind in AGENT_KINDS
     ]
@@ -65,12 +70,15 @@ async def run_agent(
     if not to_read:
         return AgentRun(drafted=None, stopped="The pack has nothing for the agent.", model_calls=0)
     final = await run_graph(tools, reader, first_state(pack_id, to_read))
-    run = AgentRun(final["drafted"], final["stopped"], final["model_calls"])
+    run = AgentRun(
+        drafted=final["drafted"], stopped=final["stopped"], model_calls=final["model_calls"]
+    )
     await anyio.to_thread.run_sync(record_run, sessions, pack_id, run)
     return run
 
 
 def record_run(sessions: sessionmaker[Session], pack_id: UUID, run: AgentRun) -> None:
+    """Count the run's model calls on the pack and, if it stopped, say why on the pack."""
     with sessions() as session:
         pack = session.get_one(Pack, pack_id, with_for_update=True)
         pack.model_calls += run.model_calls
@@ -82,6 +90,7 @@ def record_run(sessions: sessionmaker[Session], pack_id: UUID, run: AgentRun) ->
 async def run_configured_agent(pack_id: UUID) -> None:
     """The agent as settings configure it: the real model, through the gateway."""
     settings = get_settings()
+    # An empty MODEL_BASE_URL leaves the SDK's own default endpoint.
     model = AsyncOpenAI(base_url=settings.model_base_url or None, api_key=settings.model_api_key)
     reader = OpenAIReader(model, settings.model_id)
     sessions = get_sessionmaker()

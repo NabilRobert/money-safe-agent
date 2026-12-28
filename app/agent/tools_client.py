@@ -21,6 +21,8 @@ class ToolRefused(Exception):
 
 
 class ApTools:
+    """The two tools the agent graph calls, through an MCP client to the gateway."""
+
     def __init__(self, client: Client) -> None:
         self.client = client
 
@@ -40,6 +42,7 @@ class ApTools:
 
 
 def text_of(result: CallToolResult) -> str:
+    """The text the tool answered; raises ToolRefused when the call was an error."""
     text = "\n".join(item.text for item in result.content if isinstance(item, TextContent))
     if result.is_error:
         raise ToolRefused(text)

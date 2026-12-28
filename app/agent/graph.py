@@ -32,12 +32,16 @@ from app.tools.drafting import DraftView
 
 @dataclass(frozen=True)
 class DocumentToRead:
+    """One document code couldn't read, which the agent reads."""
+
     document_id: UUID
     kind: AgentKind
     filename: str
 
 
 class AgentState(TypedDict):
+    """Everything the graph carries from one step to the next."""
+
     pack_id: UUID
     to_read: list[DocumentToRead]
     texts: dict[AgentKind, str]
@@ -48,6 +52,8 @@ class AgentState(TypedDict):
 
 
 class AgentUpdate(TypedDict, total=False):
+    """The keys of `AgentState` one step changes."""
+
     texts: dict[AgentKind, str]
     readings: dict[AgentKind, AgentReading]
     model_calls: int
@@ -92,6 +98,8 @@ class AgentSteps:
 
 
 def go_on_unless_stopped(next_step: str) -> Callable[[AgentState], str]:
+    """A router for the graph: on to `next_step`, or to the end once a step has stopped."""
+
     def route(state: AgentState) -> str:
         return END if state["stopped"] else next_step
 
@@ -119,6 +127,7 @@ async def run_graph(tools: ApTools, reader: FieldReader, start: AgentState) -> A
 
 
 def first_state(pack_id: UUID, to_read: list[DocumentToRead]) -> AgentState:
+    """The state a run starts from: nothing read, no model calls yet."""
     return AgentState(
         pack_id=pack_id,
         to_read=to_read,
