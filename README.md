@@ -67,6 +67,10 @@ The holds come from OCR noise read as a second account or a missing receipt. Cod
 drafts 216 packs (77%) with no model call. The model's share comes with the first paid
 run.
 
+With the duplicate check switched off (`evals/runs/proof-no-duplicate-check`), the
+suite-wide comparison sees only -1.8 points and passes, and the safety rule fails the
+build on 8 duplicates, one of them drafted to pay (D12).
+
 ## Run it
 
 ```bash

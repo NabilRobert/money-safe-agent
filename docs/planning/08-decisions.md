@@ -140,6 +140,12 @@ approved on 2026-12-25. D21–D26, and the changes to D5, D10, D17 and D20, were
 - **Code-only runs first.** The committed `code-baseline` and `code-latest` draft without
   a model, so they cost nothing and are deterministic (the two are an A/A pair). A run
   with the model needs a paid run approved first (D18).
+- **Proof run** (`evals/runs/proof-no-duplicate-check`, the duplicate check switched off,
+  outcome written down before the run): `compare` doesn't flag it (-1.8 points, 95%
+  interval -9.1 to +5.6 under gate v2), and `check` fails on 8 case-9 packs, one drafted
+  to pay. A single missed duplicate is below what any suite-wide test can see, which is
+  why the second rule exists. Its `app_git` ends in `-dirty`: the check was switched off
+  in the working tree only.
 - Known gaps:
   - CI checks the committed runs, not the code it builds: a change that makes the app
     worse passes until someone records a new `code-latest`. The harness works this way by
