@@ -128,6 +128,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `app/payouts/` | Approval and flags (`approvals.py`), the payout workflows (`workflow.py`, `event_workflow.py`, DBOS), the state machine (`states.py`, `outcomes.py`, `progress.py`), attempts, hand entry |
 | `app/suppliers/`, `app/purchasing/`, `app/people/` | Supplier records and bank changes; POs, receipts and paid invoices; users and sign-in |
 | `app/ledger/` | The double-entry tables, `post_payout_entry` and `post_fee_entry` |
+| `app/spend/` | The cost cap: model prices (`prices.yaml`, `prices.py`), one row per model call (`tables.py`), today's slice of the monthly budget (`budget.py`) |
 | `app/reconcile/` | The nightly reconciliation: the WIB day (`period.py`), the books' side (`books.py`), the matching rules (`matching.py`), one run (`run.py`), the DBOS schedule (`workflow.py`), reading runs back for the API (`report.py`) |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
 | `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)); serves the built screen at `/` (`screen.py`) |

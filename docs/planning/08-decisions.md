@@ -127,6 +127,10 @@ Jaeger viewer.**
 - Design: the monthly cap is spent as a daily slice (Yosan's D65 design, re-implemented),
   priced from a file in agent-eval-harness's `prices.yaml` format.
 - Option rejected: the LiteLLM proxy, which is another service and heavier than one cap needs.
+- Built in slice 8 (2026-12-28): `app/spend/`. One row per model call (tokens and cost in
+  micro-dollars), priced from `app/spend/prices.yaml`; the slice is checked before a
+  pack's first call. Known gaps, both a fraction of a cent on gpt-5-nano: the pack that
+  crosses the slice finishes, and a run that fails part-way records none of its calls.
 
 **D15. Synthetic documents: own generator on Faker (`id_ID`), num2words, WeasyPrint and
 Augraphy.**
