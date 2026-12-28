@@ -1,8 +1,8 @@
 # Lint, types, schema drift and tests on every push and pull request, against a
 # throwaway Postgres. MONEY_SAFE_REQUIRE_DB and MONEY_SAFE_REQUIRE_GATEWAY turn a missing
 # database or gateway into a failure instead of a skip. The gateway is installed by uvx
-# from its pinned commit (tests/gateway_support.py). The `screen` job checks web/. No
-# secrets and no model calls.
+# from its pinned commit (tests/gateway_support.py), and agent-eval-harness the same way
+# for the eval gate. The `screen` job checks web/. No secrets and no model calls.
 name: CI
 
 on:
@@ -57,6 +57,17 @@ jobs:
         run: uv run alembic upgrade head && uv run alembic check
       - name: Tests
         run: uv run pytest
+      # The eval gate (D12) reads committed run files only: no key and no model call. The
+      # harness runs in an environment of its own, at its pinned commit, because its
+      # openai and mcp pins differ from this project's. compare exits 1 on a significant
+      # drop and 2 on runs it can't compare; either fails the build.
+      - name: Eval gate, suite-wide (agent-eval compare)
+        run: >-
+          uvx --python 3.12
+          --from "git+https://github.com/NabilRobert/agent-eval-harness@3db2af781367a76950777958a435b3ed1222bced"
+          agent-eval compare evals/runs/code-baseline evals/runs/code-latest
+      - name: Eval gate, no missed safety case
+        run: uv run money-safe-eval check evals/runs/code-latest
 
   # The approval screen (web/): types, lint with the size limits, format, tests and the
   # build, the same `npm run check` as on a laptop.
