@@ -46,10 +46,15 @@ LABELS: dict[str, tuple[str, str]] = {
 
 
 def labels_for(language: Language) -> dict[str, str]:
-    if language == "both":
-        return {
-            key: id_word if id_word == en_word else f"{id_word} / {en_word}"
-            for key, (id_word, en_word) in LABELS.items()
-        }
-    index = 0 if language == "id" else 1
-    return {key: words[index] for key, words in LABELS.items()}
+    """Every label in `language`; "both" prints "Indonesian / English" unless they agree."""
+    labels: dict[str, str] = {}
+    for key, (id_word, en_word) in LABELS.items():
+        if language == "id":
+            labels[key] = id_word
+        elif language == "en":
+            labels[key] = en_word
+        elif id_word == en_word:
+            labels[key] = id_word
+        else:
+            labels[key] = f"{id_word} / {en_word}"
+    return labels

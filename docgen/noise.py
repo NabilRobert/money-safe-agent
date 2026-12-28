@@ -36,6 +36,7 @@ DESK_GREY = (118, 112, 104)
 
 
 def pipeline_for(style: DocumentStyle, seed: int) -> AugraphyPipeline:
+    """Augraphy's damage for a scan, a phone photo, or (otherwise) a handwritten nota."""
     if style == "scan":
         # Mild on purpose: heavier Augraphy effects (DirtyDrum, BadPhotoCopy) wiped out whole
         # lines, and noise must never erase a field the answer key scores.
@@ -77,17 +78,18 @@ def skew_like_a_phone(image: Image.Image, rng: random.Random) -> Image.Image:
     def jitter(extent: int) -> float:
         return rng.uniform(-PHOTO_CORNER_JITTER, PHOTO_CORNER_JITTER) * extent
 
-    w, h = framed.size
+    framed_width, framed_height = framed.size
     # QUAD takes the source corners: upper left, lower left, lower right, upper right.
+    # Each corner is an (x, y) pair, drawn in this order so the seed gives the same photo.
     corners = (
-        jitter(w),
-        jitter(h),
-        jitter(w),
-        h + jitter(h),
-        w + jitter(w),
-        h + jitter(h),
-        w + jitter(w),
-        jitter(h),
+        jitter(framed_width),
+        jitter(framed_height),
+        jitter(framed_width),
+        framed_height + jitter(framed_height),
+        framed_width + jitter(framed_width),
+        framed_height + jitter(framed_height),
+        framed_width + jitter(framed_width),
+        jitter(framed_height),
     )
     return framed.transform(
         framed.size, Image.Transform.QUAD, corners, Image.Resampling.BICUBIC, fillcolor=DESK_GREY

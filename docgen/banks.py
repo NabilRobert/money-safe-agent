@@ -13,6 +13,8 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Bank:
+    """A bank a supplier may hold its account at, with the account lengths it uses."""
+
     name: str
     code: str
     bic: str
@@ -20,9 +22,9 @@ class Bank:
 
 
 BANKS = [
-    Bank("BCA", "014", "CENAIDJA", (10,)),
-    Bank("BRI", "002", "BRINIDJA", (15,)),
-    Bank("Bank Mandiri", "008", "BMRIIDJA", (13,)),
-    Bank("BNI", "009", "BNINIDJA", (10,)),
-    Bank("Bank Permata", "013", "BBBAIDJA", (10,)),
+    Bank(name="BCA", code="014", bic="CENAIDJA", account_lengths=(10,)),
+    Bank(name="BRI", code="002", bic="BRINIDJA", account_lengths=(15,)),
+    Bank(name="Bank Mandiri", code="008", bic="BMRIIDJA", account_lengths=(13,)),
+    Bank(name="BNI", code="009", bic="BNINIDJA", account_lengths=(10,)),
+    Bank(name="Bank Permata", code="013", bic="BBBAIDJA", account_lengths=(10,)),
 ]

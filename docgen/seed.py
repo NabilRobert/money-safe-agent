@@ -80,6 +80,7 @@ def load_records(session: Session, pack: keys.Pack) -> Supplier:
 
 
 def find_or_add_supplier(session: Session, pack: keys.Pack) -> Supplier:
+    """The supplier with the pack's NPWP, or a new one with the pack's account on file."""
     party = pack.supplier
     if party.npwp is not None:
         existing = session.scalars(select(Supplier).where(Supplier.npwp == party.npwp)).first()

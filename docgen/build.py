@@ -51,6 +51,8 @@ PAYMENT_NOTE = "Pembayaran mohon ditransfer ke rekening yang tercantum pada tagi
 
 @dataclass
 class Generator:
+    """The two sources of randomness every builder draws from, both seeded."""
+
     rng: random.Random
     faker: Faker
 
@@ -58,7 +60,7 @@ class Generator:
     def seeded(cls, seed: int) -> "Generator":
         faker = Faker("id_ID")
         faker.seed_instance(seed)
-        return cls(random.Random(seed), faker)
+        return cls(rng=random.Random(seed), faker=faker)
 
 
 def make_buyer() -> Party:
@@ -84,11 +86,9 @@ def make_supplier(
     city = gen.rng.choice(CITIES)
     words = gen.rng.sample(NAME_WORDS, 2) if legal_form == "PT" else [gen.faker.last_name()]
     name_parts = [*words, gen.rng.choice(TRADE_WORDS[kind])]
-    name = (
-        " ".join(name_parts)
-        if legal_form == "perorangan"
-        else f"{legal_form} " + " ".join(name_parts)
-    )
+    name = " ".join(name_parts)
+    if legal_form != "perorangan":  # A sole trader's name carries no legal form.
+        name = f"{legal_form} {name}"
     npwp = identifiers.company_npwp(gen.rng) if has_npwp else None
     return Party(
         name=name,
