@@ -13,6 +13,8 @@ from app.tax import SupplyKind
 
 @dataclass(frozen=True)
 class SupplierRecord:
+    """The supplier as the buyer's records have it."""
+
     name: str
     has_npwp: bool
     is_pkp: bool
@@ -21,6 +23,8 @@ class SupplierRecord:
 
 @dataclass(frozen=True)
 class OrderedLine:
+    """One line of the purchase order."""
+
     description: str
     quantity: int
     unit_price: int
@@ -28,12 +32,16 @@ class OrderedLine:
 
 @dataclass(frozen=True)
 class ReceivedLine:
+    """One line of the receipt: what arrived."""
+
     description: str
     quantity: int
 
 
 @dataclass(frozen=True)
 class OrderRecord:
+    """The purchase order the invoice names, from the buyer's records."""
+
     number: str
     supply_kind: SupplyKind
     lines: list[OrderedLine]
@@ -50,6 +58,8 @@ class EarlierInvoice:
 
 @dataclass(frozen=True)
 class CheckContext:
+    """Everything the checks compare for one pack."""
+
     invoice: InvoiceFields
     faktur: FakturFields | None  # None when the pack has no faktur.
     credit_note: CreditNoteFields | None  # None when the pack has no credit note.

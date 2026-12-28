@@ -39,13 +39,17 @@ CHECKS: Final[tuple[Callable[[CheckContext], list[Flag]], ...]] = (
 
 @dataclass(frozen=True)
 class CheckOutcome:
+    """Every check's flags, and the payout amount worked out from the invoice."""
+
     flags: list[Flag]
     withholding: int  # PPh 23 the buyer keeps and deposits; 0 for goods.
     amount: int  # What would be paid: the total, less any credit note and withholding.
 
 
 def run_checks(context: CheckContext) -> CheckOutcome:
-    flags = [flag for check in CHECKS for flag in check(context)]
+    flags: list[Flag] = []
+    for check in CHECKS:
+        flags.extend(check(context))
     # With no PO on record (itself a flag) the supply kind is unknown; goods withhold nothing,
     # so the person sees the larger amount and decides.
     kind = context.order.supply_kind if context.order is not None else "goods"
