@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Final, Protocol
 
 from openai import AsyncOpenAI
+from opentelemetry.trace import Span, SpanKind
 
 from app.reading.fields import (
     AgentKind,
@@ -20,7 +21,9 @@ from app.reading.fields import (
     FakturFields,
     InvoiceDetails,
 )
-from app.spend.budget import TokenUsage
+from app.spend.budget import MICROUSD_PER_USD, TokenUsage
+from app.spend.prices import ModelPrice, call_cost_microusd
+from app.tracing import child_span
 
 SCHEMAS: Final[dict[AgentKind, type[AgentReading]]] = {
     "invoice": InvoiceDetails,
@@ -61,25 +64,47 @@ class FieldReader(Protocol):
 
 
 class OpenAIReader:
-    def __init__(self, client: AsyncOpenAI, model: str) -> None:
+    def __init__(self, client: AsyncOpenAI, model: str, price: ModelPrice) -> None:
         self.client = client
         self.model = model
+        self.price = price  # For the cost on each call's trace span.
 
     async def read(self, kind: AgentKind, text: str) -> ModelAnswer:
-        completion = await self.client.chat.completions.parse(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": INSTRUCTIONS},
-                {"role": "user", "content": text},
-            ],
-            response_format=SCHEMAS[kind],
-        )
-        # An uncounted call would let spend pass the cap unseen, so it stops the run.
-        if completion.usage is None:
-            raise MissingUsageError(self.model)
-        usage = TokenUsage(
-            input_tokens=completion.usage.prompt_tokens,
-            output_tokens=completion.usage.completion_tokens,
-        )
+        """One `chat` span per call, with its tokens and cost; never the prompt or answer."""
+        with child_span(f"chat {self.model}", SpanKind.CLIENT, chat_attributes(self.model)) as span:
+            completion = await self.client.chat.completions.parse(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": INSTRUCTIONS},
+                    {"role": "user", "content": text},
+                ],
+                response_format=SCHEMAS[kind],
+            )
+            # An uncounted call would let spend pass the cap unseen, so it stops the run.
+            if completion.usage is None:
+                raise MissingUsageError(self.model)
+            usage = TokenUsage(
+                input_tokens=completion.usage.prompt_tokens,
+                output_tokens=completion.usage.completion_tokens,
+            )
+            record_usage(span, usage, self.price)
         # `parsed` is None when the model refused.
         return ModelAnswer(reading=completion.choices[0].message.parsed, usage=usage)
+
+
+def chat_attributes(model: str) -> dict[str, str]:
+    return {
+        "gen_ai.operation.name": "chat",
+        # Any OpenAI-compatible endpoint speaks OpenAI's API (D5).
+        "gen_ai.provider.name": "openai",
+        "gen_ai.request.model": model,
+        "gen_ai.output.type": "json",
+    }
+
+
+def record_usage(span: Span, usage: TokenUsage, price: ModelPrice) -> None:
+    """The call's tokens, and its cost in US dollars as the cost cap priced it."""
+    cost_microusd = call_cost_microusd(price, usage.input_tokens, usage.output_tokens)
+    span.set_attribute("gen_ai.usage.input_tokens", usage.input_tokens)
+    span.set_attribute("gen_ai.usage.output_tokens", usage.output_tokens)
+    span.set_attribute("agentobs.cost.usd", cost_microusd / MICROUSD_PER_USD)

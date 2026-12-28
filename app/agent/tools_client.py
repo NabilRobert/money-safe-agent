@@ -6,14 +6,17 @@ there for a model that needs more. A tool error (the gateway blocked the call, o
 refused it) becomes `ToolRefused` with the text the agent was given.
 """
 
+from contextlib import AbstractContextManager
 from uuid import UUID
 
 from mcp import Client
 from mcp.client.oauth import BearerAuth
 from mcp.types import CallToolResult, TextContent
+from opentelemetry.trace import Span
 
 from app.reading.fields import AgentKind, AgentReading
 from app.tools.drafting import DraftView
+from app.tracing import child_span
 
 
 class ToolRefused(Exception):
@@ -27,8 +30,9 @@ class ApTools:
         self.client = client
 
     async def read_document(self, document_id: UUID) -> str:
-        result = await self.client.call_tool("read_document", {"document_id": str(document_id)})
-        return text_of(result)
+        with tool_span("read_document"):
+            result = await self.client.call_tool("read_document", {"document_id": str(document_id)})
+            return text_of(result)
 
     async def draft_payout(
         self, pack_id: UUID, readings: dict[AgentKind, AgentReading]
@@ -36,9 +40,17 @@ class ApTools:
         arguments: dict[str, object] = {"pack_id": str(pack_id)}
         for kind, reading in readings.items():
             arguments[kind] = reading.model_dump(mode="json")
-        result = await self.client.call_tool("draft_payout", arguments)
-        text_of(result)  # Raises when the call was refused.
+        with tool_span("draft_payout"):
+            result = await self.client.call_tool("draft_payout", arguments)
+            text_of(result)  # Raises when the call was refused.
         return DraftView.model_validate(result.structured_content)
+
+
+def tool_span(tool_name: str) -> AbstractContextManager[Span]:
+    """The agent side of one tool call. The MCP SDK adds its own client span under it
+    and carries the trace in `_meta`, through the gateway to the tools server."""
+    attributes = {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": tool_name}
+    return child_span(f"execute_tool {tool_name}", attributes=attributes)
 
 
 def text_of(result: CallToolResult) -> str:

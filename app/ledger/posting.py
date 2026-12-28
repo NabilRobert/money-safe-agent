@@ -7,14 +7,20 @@ workflow's at-least-once steps run again safely. `post_fee_entry` does the same 
 provider's fee, which the nightly reconciliation reads from the provider's report.
 """
 
+from contextlib import AbstractContextManager
 from typing import Final, TypedDict
 from uuid import UUID
 
+from opentelemetry.trace import Span, SpanKind
 from sqlalchemy import insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.ledger.tables import AccountCode, EntryLine, JournalEntry, LedgerEvent, PayoutEvent
+from app.tracing import child_span
+
+# True when the (payout, attempt, event) was posted before: a step ran again.
+ALREADY_POSTED: Final = "money_safe.ledger.already_posted"
 
 
 class EntryLineRow(TypedDict):
@@ -47,14 +53,16 @@ def post_payout_entry(
     session: Session, payout_id: UUID, attempt_number: int, event: PayoutEvent, amount: int
 ) -> bool:
     """Post the event's entry. Returns False when it was already posted."""
-    entry_id = _add_entry(session, payout_id, attempt_number, event)
-    if entry_id is None:
-        return False
-    debited, credited = EVENT_ACCOUNTS[event]
-    session.execute(
-        insert(EntryLine),
-        [_line(entry_id, debited, debit=amount), _line(entry_id, credited, credit=amount)],
-    )
+    with ledger_span(event) as span:
+        entry_id = _add_entry(session, payout_id, attempt_number, event)
+        span.set_attribute(ALREADY_POSTED, entry_id is None)
+        if entry_id is None:
+            return False
+        debited, credited = EVENT_ACCOUNTS[event]
+        session.execute(
+            insert(EntryLine),
+            [_line(entry_id, debited, debit=amount), _line(entry_id, credited, credit=amount)],
+        )
     return True
 
 
@@ -63,17 +71,30 @@ def post_fee_entry(
 ) -> bool:
     """Book the provider's fee and its VAT, paid out of our balance there (02, §6).
     Returns False when the attempt's fee was already booked."""
-    entry_id = _add_entry(session, payout_id, attempt_number, "fee")
-    if entry_id is None:
-        return False
-    lines = [
-        _line(entry_id, AccountCode.BEBAN_ADMINISTRASI_BANK, debit=fee),
-        _line(entry_id, AccountCode.SALDO_PROVIDER, credit=fee + vat),
-    ]
-    if vat > 0:  # A line must move a positive amount.
-        lines.append(_line(entry_id, AccountCode.PPN_MASUKAN, debit=vat))
-    session.execute(insert(EntryLine), lines)
+    with ledger_span("fee") as span:
+        entry_id = _add_entry(session, payout_id, attempt_number, "fee")
+        span.set_attribute(ALREADY_POSTED, entry_id is None)
+        if entry_id is None:
+            return False
+        lines = [
+            _line(entry_id, AccountCode.BEBAN_ADMINISTRASI_BANK, debit=fee),
+            _line(entry_id, AccountCode.SALDO_PROVIDER, credit=fee + vat),
+        ]
+        if vat > 0:  # A line must move a positive amount.
+            lines.append(_line(entry_id, AccountCode.PPN_MASUKAN, debit=vat))
+        session.execute(insert(EntryLine), lines)
     return True
+
+
+def ledger_span(event: LedgerEvent) -> AbstractContextManager[Span]:
+    """One span per posting, in the trace of the workflow step that posts it."""
+    attributes = {
+        "db.system.name": "postgresql",
+        "db.operation.name": "INSERT",
+        "db.collection.name": JournalEntry.__tablename__,
+        "money_safe.ledger.event": event,
+    }
+    return child_span("post ledger entry", SpanKind.CLIENT, attributes)
 
 
 def _add_entry(

@@ -25,6 +25,7 @@ from app.payouts.outcomes import classify
 from app.payouts.progress import apply_provider_outcome, send_to_manual_review
 from app.payouts.states import WAITING_STATES
 from app.payouts.tables import Payout
+from app.payouts.trace import trace_context_of_payout
 from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import (
     AccountDetails,
@@ -34,6 +35,7 @@ from app.providers.xendit_schemas import (
     Recipient,
 )
 from app.settings import get_settings
+from app.tracing import TRACEPARENT
 
 PAYOUT_QUEUE = "payouts"
 WORKFLOW_NAME = "pay_payout"
@@ -58,8 +60,14 @@ def workflow_id_for(payout_id: UUID) -> str:
     return f"payout-{payout_id}"
 
 
-def build_payout_request(payout: Payout, reference_id: str) -> CreatePayoutRequest:
-    """The provider request for one attempt. The account comes from the payout row only."""
+def build_payout_request(
+    payout: Payout, reference_id: str, traceparent: str | None
+) -> CreatePayoutRequest:
+    """The provider request for one attempt. The account comes from the payout row only.
+
+    `traceparent` is the payout's stored trace, never the current span's: a retry under
+    the same idempotency key must send the same body."""
+    metadata = {TRACEPARENT: traceparent} if traceparent is not None else None
     return CreatePayoutRequest(
         reference_id=reference_id,
         recipient=Recipient(
@@ -73,6 +81,7 @@ def build_payout_request(payout: Payout, reference_id: str) -> CreatePayoutReque
         ),
         payout_details=PayoutDetails(destination_amount=payout.amount),
         description=payout.description,
+        metadata=metadata,
     )
 
 
@@ -106,7 +115,8 @@ def _send_unless_known(attempt: OpenAttempt) -> str:
             return known_id
         with get_sessionmaker()() as session:
             payout = session.get_one(Payout, attempt.payout_id)
-            request = build_payout_request(payout, attempt.reference_id)
+            traceparent = trace_context_of_payout(session, attempt.payout_id)
+            request = build_payout_request(payout, attempt.reference_id, traceparent)
         return client.create_payout(request, idempotency_key=attempt.reference_id).payout_id
     finally:
         client.close()

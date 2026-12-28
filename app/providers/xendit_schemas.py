@@ -95,6 +95,10 @@ class CreatePayoutRequest(BaseModel):
     source_of_fund: Literal["BUSINESS_REVENUE"] = "BUSINESS_REVENUE"
     purpose_code: str = "OTHER"
     description: str = Field(max_length=100)
+    # Free-form and echoed back on the payout, webhooks included. This app sends only
+    # the payout's `traceparent`, so the webhook joins its trace (app/tracing.py). None
+    # leaves the field out of the request.
+    metadata: dict[str, str] | None = None
 
 
 class Payout(BaseModel):
@@ -108,6 +112,9 @@ class Payout(BaseModel):
     failure_code: str | None = None  # None unless the payout failed.
     created: str  # ISO 8601, UTC.
     updated: str
+    # Whatever the payout was created with; `object` values, since a payout made some
+    # other way (the dashboard) may carry anything, and its webhook must still parse.
+    metadata: dict[str, object] | None = None
 
 
 class ProviderError(BaseModel):

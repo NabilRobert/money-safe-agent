@@ -26,6 +26,8 @@ from app.payouts.service import (
     read_payout,
 )
 from app.payouts.tables import PayoutStatus
+from app.payouts.trace import trace_context_of_payout
+from app.tracing import PAYOUT_ID, span_under
 
 router = APIRouter(prefix="/v1/payouts", tags=["payouts"])
 
@@ -67,10 +69,14 @@ def create_approval(
     user: CurrentUser,
     idempotency_key: IdempotencyKey = None,
 ) -> DecisionView:
-    decision = approve(session, payout_id, user, idempotency_key, body.draft_version)
-    session.commit()
-    if decision.decision == "approved":
-        enqueue_payout(payout_id)
+    traceparent = trace_context_of_payout(session, payout_id)
+    with span_under("approve payout", traceparent, attributes={PAYOUT_ID: str(payout_id)}) as span:
+        decision = approve(session, payout_id, user, idempotency_key, body.draft_version)
+        session.commit()
+        span.set_attribute("money_safe.decision", decision.decision)
+        if decision.decision == "approved":
+            # Queued from inside this span, so the workflow's spans hang off the approval.
+            enqueue_payout(payout_id)
     return DecisionView.model_validate(decision, from_attributes=True)
 
 
@@ -89,8 +95,10 @@ def create_rejection(
     user: CurrentUser,
     idempotency_key: IdempotencyKey = None,
 ) -> DecisionView:
-    decision = reject(session, payout_id, user, body.reason, idempotency_key)
-    session.commit()
+    traceparent = trace_context_of_payout(session, payout_id)
+    with span_under("reject payout", traceparent, attributes={PAYOUT_ID: str(payout_id)}):
+        decision = reject(session, payout_id, user, body.reason, idempotency_key)
+        session.commit()
     return DecisionView.model_validate(decision, from_attributes=True)
 
 

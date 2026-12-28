@@ -41,6 +41,9 @@ class Pack(Base):
     status_reason: Mapped[str | None] = mapped_column(Text)
     # Model calls spent reading this pack: the headline is how many packs need none (D21).
     model_calls: Mapped[int] = mapped_column(Integer, server_default="0")
+    # The W3C traceparent of the span that took the pack in: its payout's whole trace
+    # hangs off it (app/tracing.py). None when tracing was off.
+    trace_context: Mapped[str | None] = mapped_column(Text)
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

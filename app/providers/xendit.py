@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import Final
 
 import httpx
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 
 from app.providers.xendit_schemas import (
     API_VERSION,
@@ -47,6 +48,8 @@ class XenditClient:
             headers={"api-version": API_VERSION},
             timeout=settings.provider_timeout_seconds,
         )
+        # One HTTP client span per request, in the payout's trace (D13).
+        HTTPXClientInstrumentor.instrument_client(self._http)
 
     def close(self) -> None:
         self._http.close()
@@ -54,7 +57,8 @@ class XenditClient:
     def create_payout(self, request: CreatePayoutRequest, idempotency_key: str) -> Payout:
         response = self._http.post(
             "/v3/payouts",
-            json=request.model_dump(mode="json"),
+            # No nulls: a request without a trace sends no `metadata` at all.
+            json=request.model_dump(mode="json", exclude_none=True),
             headers={"idempotency-key": idempotency_key},
         )
         response.raise_for_status()

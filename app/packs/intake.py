@@ -12,6 +12,7 @@ from typing import Final
 from sqlalchemy.orm import Session
 
 from app.packs.tables import Document, DocumentKind, Pack
+from app.tracing import current_traceparent
 
 # The accepted types by the bytes each file format starts with. The type is taken from
 # the bytes, never from the client's Content-Type, so a script can't pass as a PDF.
@@ -62,9 +63,10 @@ def check_files(files: list[UploadedFile]) -> None:
 
 
 def store_pack(session: Session, submitted_by: str, files: list[UploadedFile]) -> Pack:
-    """Check the files and store the pack, still unread. The caller queues drafting."""
+    """Check the files and store the pack, still unread, in the current trace. The caller
+    queues drafting."""
     check_files(files)
-    pack = Pack(submitted_by=submitted_by, status="received")
+    pack = Pack(submitted_by=submitted_by, status="received", trace_context=current_traceparent())
     session.add(pack)
     session.flush()
     for file in files:
