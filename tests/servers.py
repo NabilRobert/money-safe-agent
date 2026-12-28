@@ -10,16 +10,14 @@ import os
 import socket
 import threading
 import time
-import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 
 import pytest
 import uvicorn
-from alembic import command
-from alembic.config import Config
-from sqlalchemy import create_engine, make_url, text
 from starlette.applications import Starlette
+
+from evals.database import migrated_database as throwaway_database
 
 SERVER_START_TIMEOUT_SECONDS = 10.0
 
@@ -36,21 +34,8 @@ def admin_url_or_skip() -> str:
 @contextmanager
 def migrated_database() -> Generator[str]:
     """A fresh database with every migration applied, dropped afterwards. Yields its URL."""
-    admin_url = make_url(admin_url_or_skip()).set(drivername="postgresql+psycopg")
-    name = f"money_safe_test_{uuid.uuid4().hex[:12]}"
-    admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    with admin_engine.connect() as connection:
-        connection.execute(text(f'CREATE DATABASE "{name}"'))
-    url = admin_url.set(database=name).render_as_string(hide_password=False)
-    alembic_config = Config("alembic.ini")
-    alembic_config.set_main_option("sqlalchemy.url", url)
-    command.upgrade(alembic_config, "head")
-    try:
+    with throwaway_database(admin_url_or_skip(), "money_safe_test") as url:
         yield url
-    finally:
-        with admin_engine.connect() as connection:
-            connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
-        admin_engine.dispose()
 
 
 def free_port() -> int:
