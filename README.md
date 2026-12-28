@@ -28,6 +28,18 @@ Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
 All data is synthetic, and money moves only in a fake bank or Xendit test mode.
 
+## One payout, one trace
+
+Each payout is one OpenTelemetry trace, across the API and the worker and over the
+days it can take: the pack taken in, drafting and the checks, the approval, the
+durable workflow's steps, the provider calls and ledger postings, and the provider's
+webhook coming back (its trace id travels in the payout's metadata). The spans hold ids,
+statuses, tokens and costs, never names, accounts or amounts
+([guide](docs/guide.md#one-trace-per-payout)). Below, a pack code read on its own, so no
+agent spans, in agent-observability's Jaeger viewer:
+
+![One payout's trace in Jaeger, from receive pack to the webhook's provider event](docs/img/payout-trace.png)
+
 ## Run it
 
 ```bash
@@ -132,6 +144,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `app/reconcile/` | The nightly reconciliation: the WIB day (`period.py`), the books' side (`books.py`), the matching rules (`matching.py`), one run (`run.py`), the DBOS schedule (`workflow.py`), reading runs back for the API (`report.py`) |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
 | `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)); serves the built screen at `/` (`screen.py`) |
+| `app/tracing.py` | One OpenTelemetry trace per payout: the stored trace context, spans without content ([guide](docs/guide.md#one-trace-per-payout)) |
 | `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `tools`, `create-user`, `create-payout`, `pending-workflows`, `reconcile` |
 | `migrations/` | Alembic; the first migration holds the ledger's database rules |
 | `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |

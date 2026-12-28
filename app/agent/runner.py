@@ -33,8 +33,12 @@ from app.settings import Settings, get_settings
 from app.spend.budget import SPENDING_CAP_REASON, TokenUsage, budget_today, record_calls
 from app.spend.prices import ModelPrice, price_for
 from app.tools.drafting import DraftView
+from app.tracing import child_span
 
 logger = logging.getLogger(__name__)
+
+# The agent as its trace span names it (gen_ai.agent.name).
+AGENT_NAME: Final = "payout drafter"
 
 # The stored kind as its Literal, for the kinds the agent reads.
 AGENT_KINDS: Final[dict[str, AgentKind]] = {
@@ -91,8 +95,23 @@ async def run_agent(
     spending: Spending,
 ) -> AgentRun:
     """Run the agent on the pack's unread documents, unless today's slice of the budget
-    is used, then record what happened on the pack."""
+    is used, then record what happened on the pack. One `invoke_agent` span holds the
+    run's model and tool calls."""
+    attributes = {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": AGENT_NAME}
+    with child_span(f"invoke_agent {AGENT_NAME}", attributes=attributes) as span:
+        run = await _run_on_pack(sessions, pack_id, tools, reader, spending)
+        span.set_attribute("money_safe.agent.outcome", "stopped" if run.stopped else "drafted")
+        span.set_attribute("money_safe.agent.model_calls", len(run.calls))
+    return run
 
+
+async def _run_on_pack(
+    sessions: sessionmaker[Session],
+    pack_id: UUID,
+    tools: ApTools,
+    reader: FieldReader,
+    spending: Spending,
+) -> AgentRun:
     def find_documents() -> list[DocumentToRead]:
         with sessions() as session:
             return documents_to_read(session, pack_id)
@@ -134,10 +153,10 @@ async def run_configured_agent(pack_id: UUID) -> None:
     settings = get_settings()
     # An empty MODEL_BASE_URL leaves the SDK's own default endpoint.
     model = AsyncOpenAI(base_url=settings.model_base_url or None, api_key=settings.model_api_key)
-    reader = OpenAIReader(model, settings.model_id)
     sessions = get_sessionmaker()
     try:
         spending = spending_from(settings)
+        reader = OpenAIReader(model, settings.model_id, spending.price)
         async with gateway_client(settings.gateway_url, settings.gateway_key) as client:
             await run_agent(sessions, pack_id, ApTools(client), reader, spending)
     # Any failure (gateway down, model timeout) must leave the pack waiting for a person

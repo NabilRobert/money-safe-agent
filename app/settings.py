@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     # The cost cap: this much a month in US dollars, spent as a daily slice (D14). The
     # project's whole live budget is $2 (D18).
     model_monthly_budget_usd: float = Field(default=2.0, ge=0)
+    # Where spans go, over OTLP/HTTP: agent-observability's Jaeger takes them at
+    # http://127.0.0.1:4318/v1/traces. Empty turns tracing off (app/tracing.py).
+    otel_exporter_otlp_traces_endpoint: str = ""
 
     @field_validator("provider_secret_key")
     @classmethod

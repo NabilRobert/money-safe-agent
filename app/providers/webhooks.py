@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.providers.tables import ProviderEvent
 from app.providers.xendit_schemas import PayoutWebhookEvent
+from app.tracing import TRACEPARENT
 
 
 def is_valid_callback_token(given: str | None, expected: str) -> bool:
@@ -22,6 +23,14 @@ def is_valid_callback_token(given: str | None, expected: str) -> bool:
     if not expected or given is None:
         return False
     return hmac.compare_digest(given.encode(), expected.encode())
+
+
+def traceparent_of(event: PayoutWebhookEvent) -> str | None:
+    """The trace the event's payout was sent in, from its metadata; None when it carries
+    none (tracing was off, or the payout wasn't ours)."""
+    metadata = event.data.metadata or {}
+    value = metadata.get(TRACEPARENT)
+    return value if isinstance(value, str) else None
 
 
 def store_event(session: Session, event: PayoutWebhookEvent, raw_body: str) -> int | None:

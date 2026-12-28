@@ -80,7 +80,9 @@ def test_submit_finds_an_attempt_the_provider_already_has(
     attempt = open_attempt(session, payout_id)
     session.commit()
     assert attempt is not None
-    request = build_payout_request(session.get_one(Payout, payout_id), attempt.reference_id)
+    request = build_payout_request(
+        session.get_one(Payout, payout_id), attempt.reference_id, traceparent=None
+    )
     # Sent under another key, as if the provider had already forgotten the first one.
     first_send = XenditClient(get_settings()).create_payout(request, f"lost-{uuid.uuid4()}")
 

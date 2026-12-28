@@ -29,6 +29,15 @@ x-app: &app
     GATEWAY_KEY: ${GATEWAY_KEY:-}
     MODEL_BASE_URL: ${MODEL_BASE_URL:-}
     MODEL_API_KEY: ${MODEL_API_KEY:-}
+    # Unset, the defaults in app/settings.py hold: gpt-5-nano and $2 a month (D14).
+    MODEL_ID: ${MODEL_ID:-gpt-5-nano}
+    MODEL_PRICE_ID: ${MODEL_PRICE_ID:-openai-api/sumopod/gpt-5-nano}
+    MODEL_MONTHLY_BUDGET_USD: ${MODEL_MONTHLY_BUDGET_USD:-2.0}
+    # Empty: no spans (app/tracing.py). host.docker.internal reaches a viewer on the host.
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+  extra_hosts:
+    # host.docker.internal on Linux too; Docker Desktop has it already.
+    - "host.docker.internal:host-gateway"
   restart: unless-stopped
 
 services:
@@ -103,6 +112,7 @@ services:
       # Empty stops the tools server at start (app/tools/http.py), so it never runs open.
       TOOLS_KEY: ${TOOLS_KEY:-}
       TOOLS_ALLOWED_HOSTS: '["tools:*"]'
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

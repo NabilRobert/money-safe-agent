@@ -14,6 +14,7 @@ from app.packs.pages import page_count
 from app.packs.tables import Document, DocumentRead, Pack
 from app.payouts.tables import Payout
 from app.settings import get_settings
+from app.tracing import PACK_ID, span_under
 
 
 class DocumentView(BaseModel):
@@ -37,12 +38,22 @@ class PackView(BaseModel):
 
 def draft_and_commit(pack_id: UUID) -> None:
     """Draft in a session of its own, after the upload's response has gone. What code
-    couldn't read goes to the agent, when one is configured (settings.agent_enabled)."""
+    couldn't read goes to the agent, when one is configured (settings.agent_enabled).
+    Both are one span in the pack's trace, the agent's run inside it."""
     with get_sessionmaker()() as session:
-        result = draft_pack(session, pack_id)
-        session.commit()
-    if result == "needs_agent" and get_settings().agent_enabled:
-        anyio.run(run_configured_agent, pack_id)
+        traceparent = trace_context_of_pack(session, pack_id)
+    with span_under("draft pack", traceparent, attributes={PACK_ID: str(pack_id)}) as span:
+        with get_sessionmaker()() as session:
+            result = draft_pack(session, pack_id)
+            session.commit()
+        span.set_attribute("money_safe.pack.draft_result", result)
+        if result == "needs_agent" and get_settings().agent_enabled:
+            anyio.run(run_configured_agent, pack_id)
+
+
+def trace_context_of_pack(session: Session, pack_id: UUID) -> str | None:
+    """The pack's stored traceparent; None when tracing was off or there is no such pack."""
+    return session.scalar(select(Pack.trace_context).where(Pack.id == pack_id))
 
 
 def read_pack(session: Session, pack_id: UUID) -> PackView | None:

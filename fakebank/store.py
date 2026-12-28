@@ -163,4 +163,6 @@ class PayoutStore:
             destination_amount=request.payout_details.destination_amount,
             created=now,
             updated=now,
+            # Echoed back, webhooks included, as Xendit does.
+            metadata=dict(request.metadata) if request.metadata is not None else None,
         )

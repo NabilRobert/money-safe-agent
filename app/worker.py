@@ -15,6 +15,7 @@ from app.payouts.dbos_client import APP_NAME
 from app.payouts.workflow import PAYOUT_QUEUE
 from app.reconcile.workflow import schedule_nightly_reconciliation
 from app.settings import Settings
+from app.tracing import WORKER_SERVICE, install_tracing, is_tracing_on
 
 
 def dbos_config(settings: Settings) -> DBOSConfig:
@@ -23,11 +24,16 @@ def dbos_config(settings: Settings) -> DBOSConfig:
         "name": APP_NAME,
         "system_database_url": settings.dbos_database_url,
         "application_version": settings.workflow_version,
+        # DBOS's own spans for each workflow and step, under the trace each payout was
+        # queued with; on only when this process has a tracer provider (app/tracing.py).
+        "enable_otlp": is_tracing_on(),
+        "otel_attribute_format": "semconv",
     }
 
 
 def launch_dbos(settings: Settings) -> None:
     """Start DBOS and listen on the payout queue (payouts and provider events)."""
+    install_tracing(WORKER_SERVICE, settings.otel_exporter_otlp_traces_endpoint)
     DBOS(config=dbos_config(settings))
     DBOS.launch()
     DBOS.register_queue(PAYOUT_QUEUE)

@@ -28,6 +28,7 @@ from app.reconcile.period import day_before_in_wib, wib_day
 from app.reconcile.run import describe_run, reconcile_period, tariff_from
 from app.settings import get_settings
 from app.tools.http import create_tools_app
+from app.tracing import TOOLS_SERVICE, install_tracing
 from app.worker import run_worker
 
 cli = typer.Typer(help="Rupiah supplier payouts that are never paid twice.", no_args_is_help=True)
@@ -56,6 +57,8 @@ def tools(
 ) -> None:
     """Serve the agent's tools for the gateway (needs TOOLS_KEY)."""
     settings = get_settings()
+    # The MCP SDK makes the tool calls' server spans itself, in the agent's trace.
+    install_tracing(TOOLS_SERVICE, settings.otel_exporter_otlp_traces_endpoint)
     app = create_tools_app(get_sessionmaker(), settings.tools_key, settings.tools_allowed_hosts)
     uvicorn.run(app, host=host, port=port)
 

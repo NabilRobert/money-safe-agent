@@ -147,7 +147,9 @@ def add_transaction_list(app: FastAPI, store: PayoutStore) -> None:
 
 def create_app(settings: FakeBankSettings, clock: Callable[[], datetime] = utc_now) -> FastAPI:
     """The fake bank. `clock` is replaceable so tests can send a payout at 15:00 WIB."""
-    fakebank = FastAPI(title="fake bank (Xendit v3 shapes)")
+    # Untraced, like the real bank: its spans would only appear in the tests, which run
+    # it in the same process as the app.
+    fakebank = FastAPI(title="fake bank (Xendit v3 shapes)", telemetry={"tracing": False})
     book = ScenarioBook()
     on_accept = None
     if settings.callback_url:

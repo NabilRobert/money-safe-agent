@@ -23,6 +23,7 @@ from app.checks.duplicates import check_duplicates
 from app.checks.flags import Flag
 from app.checks.matching import check_three_way_match
 from app.tax import pph23
+from app.tracing import child_span
 
 CHECKS: Final[tuple[Callable[[CheckContext], list[Flag]], ...]] = (
     check_lines,
@@ -47,9 +48,12 @@ class CheckOutcome:
 
 
 def run_checks(context: CheckContext) -> CheckOutcome:
-    flags: list[Flag] = []
-    for check in CHECKS:
-        flags.extend(check(context))
+    with child_span("run checks") as span:
+        flags: list[Flag] = []
+        for check in CHECKS:
+            flags.extend(check(context))
+        # Flag codes are rule ids, not content; the reasons can quote the documents.
+        span.set_attribute("money_safe.checks.flag_codes", [flag.code for flag in flags])
     # With no PO on record (itself a flag) the supply kind is unknown; goods withhold nothing,
     # so the person sees the larger amount and decides.
     kind = context.order.supply_kind if context.order is not None else "goods"

@@ -16,6 +16,7 @@ from app.settings import get_settings
 from app.worker import launch_dbos
 from fakebank.app import FakeBankSettings, create_app
 from tests.servers import migrated_database, serve_in_thread
+from tests.tracing_support import SPANS as SPANS  # Imported first: tracing on for every test.
 
 # Short waits keep the workflow tests fast; the real defaults are in app/settings.py and
 # fakebank/app.py. The fake bank's reply hang is longer than the client's timeout.

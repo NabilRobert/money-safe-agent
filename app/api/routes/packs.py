@@ -8,6 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, File, Response, UploadFile, status
+from opentelemetry.trace import SpanKind
 
 from app.api.dependencies import SessionDependency
 from app.api.problems import ProblemError
@@ -16,6 +17,7 @@ from app.packs.intake import MAX_FILE_BYTES, PackRefused, UploadedFile, media_ty
 from app.packs.pages import NoSuchPage, page_png
 from app.packs.service import PackView, document_of, draft_and_commit, read_pack
 from app.packs.tables import DocumentKind
+from app.tracing import PACK_ID, span_under
 
 router = APIRouter(prefix="/v1/packs", tags=["packs"])
 
@@ -59,11 +61,14 @@ async def submit_pack(  # noqa: PLR0913 - one optional field per document kind.
         *await uploaded("credit_note", credit_note),
         *await uploaded("account_letter", account_letter),
     ]
-    try:
-        pack = store_pack(session, user.username, files)
-    except PackRefused as refused:
-        raise ProblemError(422, "Pack refused", str(refused)) from refused
-    session.commit()
+    # The root of the payout's trace: no parent, whatever the request carried.
+    with span_under("receive pack", None, SpanKind.SERVER) as span:
+        try:
+            pack = store_pack(session, user.username, files)
+        except PackRefused as refused:
+            raise ProblemError(422, "Pack refused", str(refused)) from refused
+        span.set_attribute(PACK_ID, str(pack.id))
+        session.commit()
     background.add_task(draft_and_commit, pack.id)
     view = read_pack(session, pack.id)
     assert view is not None  # Just committed.

@@ -122,6 +122,19 @@ approved on 2026-12-25. D21–D26, and the changes to D5, D10, D17 and D20, were
 
 **D13. Tracing: the OpenTelemetry SDK with agent-observability's GenAI conventions and its
 Jaeger viewer.**
+- Built in slice 8 (2026-12-28): `app/tracing.py`. The trace context is stored on the pack
+  rather than a span kept open, since a payout's work spans processes and days. Reused,
+  not built: DBOS's own workflow and step spans (its `otel_context` enqueue option, which
+  survives a restart), the MCP SDK's client and server spans (context in `_meta`, which
+  the pinned gateway passes through), and OpenTelemetry's httpx instrumentation for the
+  provider client.
+- Rejected: FastAPI's built-in request spans (off), since each request would be a trace
+  of its own, health checks included; a trace id derived from the pack's UUID, which
+  would need a custom id generator and leave the root span missing.
+- Known gaps: a worker stopped with SIGTERM can lose its last few seconds of spans (the
+  batch processor), though the payout is unaffected; a hand-entered payout has no pack,
+  so each of its pieces starts a trace of its own; and the gateway at the pinned commit
+  makes no spans itself, so the trace goes from the agent straight to the tools server.
 
 **D14. Cost cap: a small budget module in Postgres.**
 - Design: the monthly cap is spent as a daily slice (Yosan's D65 design, re-implemented),
