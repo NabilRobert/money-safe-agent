@@ -34,6 +34,7 @@ os.environ.setdefault("PROVIDER_CALLBACK_TOKEN", TEST_CALLBACK_TOKEN)
 
 
 def reset_cached_settings() -> None:
+    """Forget the cached settings, engine and clients, so a new DATABASE_URL takes hold."""
     get_settings.cache_clear()
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()

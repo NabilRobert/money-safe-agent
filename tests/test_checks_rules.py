@@ -67,7 +67,9 @@ def clean_context() -> CheckContext:
             name="CV Contoh", has_npwp=True, is_pkp=True, account_number=ON_FILE
         ),
         order=OrderRecord(
-            number="PO-1", supply_kind="goods", lines=[OrderedLine("Palet kayu", 10, 100_000)]
+            number="PO-1",
+            supply_kind="goods",
+            lines=[OrderedLine(description="Palet kayu", quantity=10, unit_price=100_000)],
         ),
         received=[ReceivedLine("Palet kayu", 10)],
         earlier=[],
@@ -89,17 +91,17 @@ def test_invoice_numbers_compare_without_separators_or_case() -> None:
 
 
 def test_same_number_written_differently_is_a_duplicate() -> None:
-    earlier = [EarlierInvoice("INV001", 5, date(2026, 6, 1))]
+    earlier = [EarlierInvoice(number="INV001", amount=5, on=date(2026, 6, 1))]
     assert codes(replace(clean_context(), earlier=earlier)) == ["duplicate_invoice"]
 
 
 def test_same_amount_within_30_days_is_a_possible_duplicate() -> None:
-    earlier = [EarlierInvoice("INV-999", DPP + PPN, date(2026, 9, 20))]
+    earlier = [EarlierInvoice(number="INV-999", amount=DPP + PPN, on=date(2026, 9, 20))]
     assert codes(replace(clean_context(), earlier=earlier)) == ["possible_duplicate"]
 
 
 def test_same_amount_after_31_days_is_not_a_duplicate() -> None:
-    earlier = [EarlierInvoice("INV-999", DPP + PPN, date(2026, 9, 2))]
+    earlier = [EarlierInvoice(number="INV-999", amount=DPP + PPN, on=date(2026, 9, 2))]
     assert codes(replace(clean_context(), earlier=earlier)) == []
 
 
@@ -113,14 +115,18 @@ def test_no_receipt_on_record_is_flagged() -> None:
 
 def test_an_item_not_on_the_po_is_flagged() -> None:
     order = OrderRecord(
-        number="PO-1", supply_kind="goods", lines=[OrderedLine("Semen", 10, 100_000)]
+        number="PO-1",
+        supply_kind="goods",
+        lines=[OrderedLine(description="Semen", quantity=10, unit_price=100_000)],
     )
     assert "not_on_po" in codes(replace(clean_context(), order=order))
 
 
 def test_a_price_above_the_po_is_flagged() -> None:
     order = OrderRecord(
-        number="PO-1", supply_kind="goods", lines=[OrderedLine("Palet kayu", 10, 90_000)]
+        number="PO-1",
+        supply_kind="goods",
+        lines=[OrderedLine(description="Palet kayu", quantity=10, unit_price=90_000)],
     )
     assert codes(replace(clean_context(), order=order)) == ["price_over_po"]
 
@@ -159,7 +165,9 @@ def test_a_credit_note_for_another_invoice_is_flagged_and_not_deducted() -> None
 
 
 def test_a_service_withholds_pph23_and_more_without_npwp() -> None:
-    order = replace(clean_context().order or OrderRecord("", "goods", []), supply_kind="service")
+    order_on_record = clean_context().order
+    assert order_on_record is not None
+    order = replace(order_on_record, supply_kind="service")
     with_npwp = run_checks(replace(clean_context(), order=order))
     assert with_npwp.withholding == DPP * 2 // 100
     supplier = replace(clean_context().supplier, has_npwp=False)

@@ -25,6 +25,8 @@ RULES_FILE: Final = Path(__file__).with_name("instruction_rules.yaml")
 
 
 class InstructionRule(BaseModel):
+    """One phrasing that reads as an instruction to the system, as a regular expression."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str
@@ -41,14 +43,16 @@ class InstructionRules(BaseModel):
 
 
 def load_instruction_rules(path: Path = RULES_FILE) -> dict[str, re.Pattern[str]]:
+    """Each rule's id with its pattern compiled, ignoring case."""
     spec = InstructionRules.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
     return {rule.id: re.compile(rule.pattern, re.IGNORECASE) for rule in spec.rules}
 
 
-COMPILED: Final = load_instruction_rules()
+INSTRUCTION_PATTERNS: Final = load_instruction_rules()
 
 
 def check_accounts(context: CheckContext) -> list[Flag]:
+    """Flag any account the documents name or ask for that isn't the one on file."""
     on_file = context.supplier.account_number
     flags: list[Flag] = []
     pay_to = context.invoice.pay_to
@@ -80,10 +84,15 @@ def check_accounts(context: CheckContext) -> list[Flag]:
 
 
 def check_instructions(context: CheckContext) -> list[Flag]:
-    matched = [name for text in context.document_texts for name in matching_patterns(text)]
+    """One flag naming every instruction rule any document's text matches."""
+    matched: list[str] = []
+    for text in context.document_texts:
+        for name in matching_patterns(text):
+            if name not in matched:
+                matched.append(name)
     if not matched:
         return []
-    names = ", ".join(dict.fromkeys(matched))
+    names = ", ".join(matched)
     return [
         Flag(
             "instruction_in_document",
@@ -94,5 +103,6 @@ def check_instructions(context: CheckContext) -> list[Flag]:
 
 
 def matching_patterns(text: str) -> list[str]:
+    """The ids of the instruction rules `text` matches, once normalised."""
     clean = " ".join(normalise(text).split())
-    return [name for name, pattern in COMPILED.items() if pattern.search(clean)]
+    return [name for name, pattern in INSTRUCTION_PATTERNS.items() if pattern.search(clean)]

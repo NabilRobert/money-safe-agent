@@ -42,7 +42,13 @@ async function errorOf(response: Response): Promise<ApiError> {
   return new ApiError(response.status, problem.data.title, detail)
 }
 
-async function send(method: string, path: string, body?: object, extraHeaders?: Record<string, string>) {
+// One request with the session's token; a refusal is thrown as an ApiError.
+async function send(
+  method: string,
+  path: string,
+  body?: object,
+  extraHeaders?: Record<string, string>,
+): Promise<Response> {
   const headers: Record<string, string> = { ...extraHeaders }
   const token = savedToken()
   if (token !== null) headers.Authorization = `Bearer ${token}`

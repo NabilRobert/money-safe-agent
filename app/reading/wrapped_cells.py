@@ -27,6 +27,8 @@ JOIN_WITHOUT_SPACE: Final = ("/", "-")
 
 @dataclass(frozen=True)
 class Word:
+    """One word of a PDF page and the box it sits in, in points from the top left."""
+
     text: str
     left: float
     right: float
@@ -36,6 +38,8 @@ class Word:
 
 @dataclass
 class Cell:
+    """Words close enough on one line to be one table cell."""
+
     text: str
     left: float
     right: float
@@ -43,6 +47,8 @@ class Cell:
 
 @dataclass
 class Line:
+    """The cells of one printed line, left to right."""
+
     cells: list[Cell] = field(default_factory=list[Cell])
     top: float = 0.0
     bottom: float = 0.0
@@ -63,17 +69,23 @@ def lines_of(words: list[Word]) -> list[Line]:
 
 
 def line_of(words: list[Word]) -> Line:
+    """One line from its words, left to right, grouped into cells."""
     first = words[0]
-    line = Line([Cell(first.text, first.left, first.right)], first.top, first.bottom)
+    line = Line(
+        cells=[Cell(text=first.text, left=first.left, right=first.right)],
+        top=first.top,
+        bottom=first.bottom,
+    )
     for word in words[1:]:
         add_word(line, word)
     return line
 
 
 def add_word(line: Line, word: Word) -> None:
+    """Add the next word to the line: to its last cell, or as a new cell past a gap."""
     last = line.cells[-1]
     if word.left - last.right > CELL_GAP:
-        line.cells.append(Cell(word.text, word.left, word.right))
+        line.cells.append(Cell(text=word.text, left=word.left, right=word.right))
     else:
         last.text = f"{last.text} {word.text}"
         last.right = word.right
@@ -81,6 +93,7 @@ def add_word(line: Line, word: Word) -> None:
 
 
 def column_above(cell: Cell, line: Line) -> Cell | None:
+    """The cell of `line` that starts where `cell` starts; None if none does."""
     for above in line.cells:
         if abs(above.left - cell.left) <= COLUMN_SLACK:
             return above
@@ -88,12 +101,14 @@ def column_above(cell: Cell, line: Line) -> Cell | None:
 
 
 def is_wrapped(line: Line, above: Line) -> bool:
+    """Whether `line` is the wrapped end of the cells of the line just above it."""
     if len(above.cells) < 2 or line.top - above.bottom > WRAP_GAP:
         return False
     return all(column_above(cell, above) is not None for cell in line.cells)
 
 
-def join(cell: Cell, wrapped: Cell) -> None:
+def join_wrapped(cell: Cell, wrapped: Cell) -> None:
+    """Add the wrapped piece's text to the end of the cell it was cut from."""
     separator = "" if cell.text.endswith(JOIN_WITHOUT_SPACE) else " "
     cell.text = f"{cell.text}{separator}{wrapped.text}"
 
@@ -109,10 +124,11 @@ def unwrap(lines: list[Line]) -> list[Line]:
         for cell in line.cells:
             target = column_above(cell, above)
             assert target is not None  # is_wrapped checked every cell has one.
-            join(target, cell)
+            join_wrapped(target, cell)
         above.bottom = line.bottom
     return kept
 
 
 def page_text(words: list[Word]) -> str:
+    """The page's text, line by line, with wrapped cells joined back up."""
     return "\n".join(line.text() for line in unwrap(lines_of(words)))

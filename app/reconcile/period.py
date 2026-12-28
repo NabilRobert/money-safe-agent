@@ -16,6 +16,8 @@ ONE_DAY = timedelta(days=1)
 
 @dataclass(frozen=True)
 class ReportPeriod:
+    """The span a report covers: from `starts_at` up to, but not including, `ends_before`."""
+
     starts_at: datetime  # Included.
     ends_before: datetime  # Not included.
 
@@ -26,7 +28,7 @@ class ReportPeriod:
 def wib_day(day: date) -> ReportPeriod:
     """Midnight to midnight in Jakarta on `day`."""
     starts_at = datetime.combine(day, time(0), tzinfo=JAKARTA)
-    return ReportPeriod(starts_at, starts_at + ONE_DAY)
+    return ReportPeriod(starts_at=starts_at, ends_before=starts_at + ONE_DAY)
 
 
 def day_before_in_wib(moment: datetime) -> date:

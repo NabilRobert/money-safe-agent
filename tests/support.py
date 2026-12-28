@@ -34,6 +34,7 @@ TEST_PASSWORD = "test-password-not-a-secret"
 def example_payout(
     amount: int = EXAMPLE_AMOUNT, account_number: str = EXAMPLE_ACCOUNT_NUMBER
 ) -> HandEnteredPayout:
+    """The worked example's payout, already drafted by sari and approved by budi."""
     return HandEnteredPayout(
         supplier_name="CV Contoh Sinar Abadi",
         bank_bic="CENAIDJA",
@@ -51,6 +52,7 @@ def example_payout(
 def add_approved_payout(
     session: Session, amount: int = EXAMPLE_AMOUNT, account_number: str = EXAMPLE_ACCOUNT_NUMBER
 ) -> UUID:
+    """Store the example payout as approved and committed; returns its id."""
     payout_id = insert_approved_payout(session, example_payout(amount, account_number))
     session.commit()
     return payout_id
@@ -125,6 +127,7 @@ def account_balances(session: Session, payout_id: UUID) -> dict[str, int]:
 
 
 def posted_events(session: Session, payout_id: UUID) -> list[str]:
+    """The events of one payout's journal entries, in the order they were posted."""
     return list(
         session.scalars(
             select(JournalEntry.event)

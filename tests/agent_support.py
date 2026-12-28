@@ -32,6 +32,7 @@ AGENT_SEED_BASE = 900_000
 
 
 def answer_for(key: AnswerKey, kind: AgentKind) -> AgentReading | None:
+    """What a model that reads perfectly would hand back for this kind of document."""
     if kind == "invoice":
         return invoice_details(key)
     if kind == "faktur":

@@ -57,7 +57,7 @@ def base_pack(gen: Generator, pack_id: str, case: int, shape: Shape) -> Pack:
     order = build.make_purchase_order(gen, buyer, lines, invoice_on)
     delivery = build.make_delivery(gen, supplier, order, shape.kind, invoice_on)
     invoice = build.make_invoice(
-        gen, supplier, build.Paperwork(order, delivery), account, invoice_on
+        gen, supplier, build.Paperwork(order=order, delivery=delivery), account, invoice_on
     )
     return Pack(
         pack_id=pack_id,

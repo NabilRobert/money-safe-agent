@@ -62,6 +62,8 @@ def eval_flag_of(code: str) -> str | None:
 
 @dataclass(frozen=True)
 class Flag:
+    """One failed check: its code and the sentence a person reads."""
+
     code: FlagCode
     reason: str
 

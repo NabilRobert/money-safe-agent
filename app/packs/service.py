@@ -46,6 +46,7 @@ def draft_and_commit(pack_id: UUID) -> None:
 
 
 def read_pack(session: Session, pack_id: UUID) -> PackView | None:
+    """The pack as the API shows it; None if there is no such pack."""
     pack = session.get(Pack, pack_id)
     if pack is None:
         return None
@@ -82,6 +83,7 @@ def read_pack(session: Session, pack_id: UUID) -> PackView | None:
 
 
 def document_of(session: Session, pack_id: UUID, document_id: UUID) -> Document | None:
+    """The pack's document with this id; None if the pack has no such document."""
     document = session.get(Document, document_id)
     if document is None or document.pack_id != pack_id:
         return None

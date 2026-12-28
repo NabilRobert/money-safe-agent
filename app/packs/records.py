@@ -3,6 +3,7 @@ received, and what was already paid or drafted. Code does these lookups before a
 runs (D21), and the checks compare the invoice with these rows.
 """
 
+from collections.abc import Iterable
 from uuid import UUID
 
 from sqlalchemy import select
@@ -42,10 +43,13 @@ def find_supplier(session: Session, invoice: InvoiceFields, invoice_text: str) -
             return by_npwp
     without_npwp = session.scalars(select(Supplier).where(Supplier.npwp.is_(None))).all()
     named = [supplier for supplier in without_npwp if supplier.name in invoice_text]
-    return named[0] if len(named) == 1 else None
+    if len(named) != 1:
+        return None  # No supplier named, or more than one: don't guess.
+    return named[0]
 
 
 def supplier_record(supplier: Supplier) -> SupplierRecord:
+    """The supplier as the checks read it."""
     return SupplierRecord(
         name=supplier.name,
         has_npwp=supplier.npwp is not None,
@@ -55,14 +59,26 @@ def supplier_record(supplier: Supplier) -> SupplierRecord:
 
 
 def find_order(session: Session, supplier_id: UUID, number: str | None) -> PurchaseOrder | None:
+    """The supplier's PO with this number, however it is written; None if there is none."""
     if number is None:
         return None
     orders = session.scalars(select(PurchaseOrder).where(PurchaseOrder.supplier_id == supplier_id))
+    return find_by_number(orders, number)
+
+
+def find_by_number[Record: (PurchaseOrder, DeliveryNote)](
+    records: Iterable[Record], number: str
+) -> Record | None:
+    """The first record whose number is `number`, however either is written (D24)."""
     wanted = normalised_number(number)
-    return next((order for order in orders if normalised_number(order.number) == wanted), None)
+    for record in records:
+        if normalised_number(record.number) == wanted:
+            return record
+    return None
 
 
 def order_record(session: Session, order: PurchaseOrder) -> OrderRecord:
+    """The PO with its lines, as the checks read it."""
     lines = session.scalars(
         select(PurchaseOrderLine)
         .where(PurchaseOrderLine.purchase_order_id == order.id)
@@ -71,7 +87,12 @@ def order_record(session: Session, order: PurchaseOrder) -> OrderRecord:
     return OrderRecord(
         number=order.number,
         supply_kind=SUPPLY_KINDS[order.supply_kind],
-        lines=[OrderedLine(line.description, line.quantity, line.unit_price) for line in lines],
+        lines=[
+            OrderedLine(
+                description=line.description, quantity=line.quantity, unit_price=line.unit_price
+            )
+            for line in lines
+        ],
     )
 
 
@@ -82,20 +103,22 @@ def received_lines(
     if number is None:
         return None
     notes = session.scalars(select(DeliveryNote).where(DeliveryNote.purchase_order_id == order.id))
-    wanted = normalised_number(number)
-    note = next((note for note in notes if normalised_number(note.number) == wanted), None)
+    note = find_by_number(notes, number)
     if note is None:
         return None
     lines = session.scalars(
         select(DeliveryNoteLine).where(DeliveryNoteLine.delivery_note_id == note.id)
     )
-    return [ReceivedLine(line.description, line.quantity) for line in lines]
+    return [ReceivedLine(description=line.description, quantity=line.quantity) for line in lines]
 
 
 def earlier_invoices(session: Session, supplier_id: UUID) -> list[EarlierInvoice]:
     """Invoices already paid, and payouts drafted and not rejected, for this supplier."""
     paid = session.scalars(select(PaidInvoice).where(PaidInvoice.supplier_id == supplier_id))
-    earlier = [EarlierInvoice(invoice.number, invoice.amount, invoice.paid_on) for invoice in paid]
+    earlier = [
+        EarlierInvoice(number=invoice.number, amount=invoice.amount, on=invoice.paid_on)
+        for invoice in paid
+    ]
     drafted = session.scalars(
         select(Payout).where(
             Payout.supplier_id == supplier_id,
@@ -105,6 +128,11 @@ def earlier_invoices(session: Session, supplier_id: UUID) -> list[EarlierInvoice
     )
     for payout in drafted:
         if payout.invoice_number is not None and payout.invoice_total is not None:
-            on = payout.created_at.date()
-            earlier.append(EarlierInvoice(payout.invoice_number, payout.invoice_total, on))
+            earlier.append(
+                EarlierInvoice(
+                    number=payout.invoice_number,
+                    amount=payout.invoice_total,
+                    on=payout.created_at.date(),
+                )
+            )
     return earlier

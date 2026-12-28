@@ -61,11 +61,9 @@ def faktur_matches(pack: Pack) -> bool:
     faktur = pack.faktur
     if faktur is None:
         return not pack.supplier.is_pkp
-    status = (
-        identifiers.FAKTUR_STATUS_REPLACEMENT
-        if faktur.replaces
-        else identifiers.FAKTUR_STATUS_NORMAL
-    )
+    status = identifiers.FAKTUR_STATUS_NORMAL
+    if faktur.replaces:
+        status = identifiers.FAKTUR_STATUS_REPLACEMENT
     number_ok = re.fullmatch(
         identifiers.FAKTUR_TRANSACTION_CODE + status + r"\d{13}", faktur.number
     )
@@ -123,4 +121,5 @@ DELIBERATE_BREAKS: dict[int, set[str]] = {
 
 
 def broken_rules(pack: Pack) -> set[str]:
+    """The names of the rules the pack doesn't obey."""
     return {name for name, obeys in RULES.items() if not obeys(pack)}

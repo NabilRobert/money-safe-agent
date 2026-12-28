@@ -12,6 +12,8 @@ from app.tax import SupplyKind
 
 @dataclass(frozen=True)
 class Item:
+    """Something a supplier sells, with the range its unit price is drawn from."""
+
     description: str
     unit: str
     kind: SupplyKind
@@ -21,10 +23,13 @@ class Item:
 
 @dataclass(frozen=True)
 class City:
+    """A city a supplier is in, with its Kemendagri region code."""
+
     name: str
     region_code: str
 
 
+# Item(description, unit, kind, lowest_price, highest_price), one row per item.
 ITEMS = [
     Item("Kertas HVS A4 80 gsm", "rim", "goods", 45_000, 65_000),
     Item("Tinta printer hitam", "botol", "goods", 85_000, 160_000),
@@ -52,6 +57,7 @@ ITEMS = [
     Item("Jasa instalasi listrik", "titik", "service", 175_000, 450_000),
 ]
 
+# City(name, region_code).
 CITIES = [
     City("Jakarta Pusat", "31.71"),
     City("Jakarta Barat", "31.73"),

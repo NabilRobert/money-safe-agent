@@ -62,6 +62,7 @@ NOTA_ACCOUNT: Final = re.compile(
 
 
 def read_invoice(text: str) -> InvoiceFields:
+    """Every field the rules find in the invoice's text; a field not found is None."""
     clean = normalise(text)
     pay_to = read_pay_to(clean)
     return InvoiceFields(
@@ -91,9 +92,12 @@ def with_accounts_from(details: InvoiceDetails, text: str) -> InvoiceFields:
 
 
 def read_lines(clean: str) -> list[LineFields]:
+    """The line items: each row shaped like a table row or a nota's "@ price" row."""
     lines: list[LineFields] = []
     for row in clean.splitlines():
-        match = TABLE_ROW.match(row) or NOTA_ROW.match(row)
+        match = TABLE_ROW.match(row)
+        if match is None:
+            match = NOTA_ROW.match(row)
         if match is None:
             continue
         unit_price = to_amount(match.group("unit_price"))
@@ -132,5 +136,8 @@ def read_pay_to(clean: str) -> AccountMention | None:
 def other_accounts(clean: str, pay_to: AccountMention | None) -> list[str]:
     """Account-like numbers other than the payment section's, in the order printed."""
     paid = pay_to.account_number if pay_to else None
-    found = (number for number in re.findall(ACCOUNT_NUMBER, clean) if number != paid)
-    return list(dict.fromkeys(found))
+    others: list[str] = []
+    for number in re.findall(ACCOUNT_NUMBER, clean):
+        if number != paid and number not in others:
+            others.append(number)
+    return others

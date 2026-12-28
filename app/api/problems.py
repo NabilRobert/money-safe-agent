@@ -16,6 +16,8 @@ PROBLEM_MEDIA_TYPE = "application/problem+json"
 
 
 class Problem(BaseModel):
+    """The body of a problem response (RFC 9457)."""
+
     type: str = "about:blank"
     title: str
     status: int
@@ -23,6 +25,8 @@ class Problem(BaseModel):
 
 
 class ProblemError(Exception):
+    """Raised by a route to answer with a problem response."""
+
     def __init__(self, status: int, title: str, detail: str) -> None:
         super().__init__(detail)
         self.problem = Problem(status=status, title=title, detail=detail)
@@ -46,7 +50,9 @@ async def handle_refusal(_request: Request, error: Exception) -> JSONResponse:
 
 async def handle_validation(_request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, RequestValidationError)  # Registered for it only.
-    fields = ", ".join(".".join(str(part) for part in item["loc"]) for item in error.errors())
+    # Each error's location, such as "body.draft_version".
+    paths = [".".join(str(part) for part in item["loc"]) for item in error.errors()]
+    fields = ", ".join(paths)
     return problem_response(
         Problem(
             status=422,

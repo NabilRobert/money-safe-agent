@@ -107,6 +107,9 @@ def normalised_number(number: str) -> str:
 def credit_amount(context: CheckContext) -> int:
     """The credit note's reduction when it names this invoice, else 0."""
     note = context.credit_note
-    if note is None or note.amount is None or check_credit_note(context):
+    if note is None or note.amount is None:
+        return 0
+    names_another_invoice = len(check_credit_note(context)) > 0
+    if names_another_invoice:
         return 0
     return note.amount

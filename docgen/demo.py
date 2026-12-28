@@ -59,6 +59,8 @@ class DemoAccountsRefused(ValueError):
 
 @dataclass(frozen=True)
 class SeededPack:
+    """One demo pack: its case, where its files are, and how drafting went."""
+
     case: int
     folder: Path
     result: DraftResult
@@ -83,11 +85,23 @@ def seed_demo(session: Session, accounts: list[DemoAccount], folder: Path) -> li
     """
     for account in accounts:
         create_user(session, account.username, account.display_name, account.role, account.password)
-    submitter = next(account.username for account in accounts if account.role == "ap_staff")
-    return [seed_pack(session, case, folder / f"case-{case:02d}", submitter) for case in DEMO_CASES]
+    submitter = first_ap_staff(accounts)
+    seeded: list[SeededPack] = []
+    for case in DEMO_CASES:
+        seeded.append(seed_pack(session, case, folder / f"case-{case:02d}", submitter))
+    return seeded
+
+
+def first_ap_staff(accounts: list[DemoAccount]) -> str:
+    """The username of the first ap_staff account; `parse_demo_accounts` ensures one."""
+    for account in accounts:
+        if account.role == "ap_staff":
+            return account.username
+    raise DemoAccountsRefused("DEMO_ACCOUNTS has no ap_staff account to submit the packs.")
 
 
 def seed_pack(session: Session, case: int, folder: Path, submitter: str) -> SeededPack:
+    """Render one demo case, load its buyer records, submit its files and draft it."""
     key = CASES[case](Generator.seeded(DEMO_SEED_BASE + case), f"demo-{case:02d}")
     render_pack(key, folder)
     load_records(session, key)

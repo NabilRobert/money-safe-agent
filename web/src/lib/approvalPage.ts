@@ -47,8 +47,9 @@ export async function openPayout(state: ApprovalState, id: string): Promise<void
   // The first open flag's document, since that is what a person checks first.
   const firstOpen = payout.flags.find(isOpen)
   const documents = pack?.documents ?? []
-  const firstShown = firstOpen === undefined ? undefined : documentForFlag(firstOpen, documents)
-  state.shownDocumentId = (firstShown ?? documents[0])?.id ?? null
+  const flagDocument = firstOpen === undefined ? undefined : documentForFlag(firstOpen, documents)
+  const shown = flagDocument ?? documents[0]
+  state.shownDocumentId = shown === undefined ? null : shown.id
 }
 
 export function showFlagDocument(state: ApprovalState, flag: Flag): void {
@@ -61,6 +62,7 @@ export async function clearFlag(state: ApprovalState, payout: Payout, flagId: nu
   await refreshQueue(state)
 }
 
+// A null reason approves the payout; a reason rejects it.
 export async function decide(state: ApprovalState, payout: Payout, reason: string | null): Promise<void> {
   if (reason === null) await approvePayout(payout)
   else await rejectPayout(payout, reason)

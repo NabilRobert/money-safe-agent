@@ -36,6 +36,8 @@ SECONDS_BETWEEN_REPEATS = 0.2
 
 @dataclass(frozen=True)
 class StatusChange:
+    """The payout's status from `after_seconds` on."""
+
     after_seconds: float
     status: str
     failure_code: str | None = None  # Set when status is FAILED.
@@ -43,6 +45,8 @@ class StatusChange:
 
 @dataclass(frozen=True)
 class Delivery:
+    """One webhook POST, `after_seconds` after the payout was accepted."""
+
     after_seconds: float
     change: StatusChange
     event: str  # The webhook event name, e.g. v3_payout.succeeded.
@@ -50,6 +54,8 @@ class Delivery:
 
 @dataclass(frozen=True)
 class Timings:
+    """How long, in seconds, each stage of a payout takes."""
+
     settle_after_seconds: float
     reverse_after_seconds: float
     late_webhook_seconds: float
@@ -57,15 +63,18 @@ class Timings:
 
 @dataclass(frozen=True)
 class PayoutPlan:
+    """Everything that will happen to one payout, planned when it is accepted."""
+
     changes: list[StatusChange]
     deliveries: list[Delivery]
     payout_fee: int  # Charged once the payout settles, before VAT.
 
 
 def plan_payout(scenario: Scenario, timings: Timings) -> PayoutPlan:
+    """The payout's status changes and webhooks, as its scenario says."""
     changes = build_changes(scenario, timings)
     deliveries = plan_deliveries(changes, scenario.webhooks, timings.late_webhook_seconds)
-    return PayoutPlan(changes, deliveries, scenario.payout_fee)
+    return PayoutPlan(changes=changes, deliveries=deliveries, payout_fee=scenario.payout_fee)
 
 
 def waits_for_next_business_day(amount: int, accepted_at: datetime, holidays: set[date]) -> bool:
@@ -79,19 +88,30 @@ def waits_for_next_business_day(amount: int, accepted_at: datetime, holidays: se
 
 
 def build_changes(scenario: Scenario, timings: Timings) -> list[StatusChange]:
+    """ACCEPTED, then REQUESTED halfway to settling, then the final status (or two)."""
     settle = timings.settle_after_seconds
-    changes = [StatusChange(0.0, "ACCEPTED"), StatusChange(settle / 2, "REQUESTED")]
+    changes = [
+        StatusChange(after_seconds=0.0, status="ACCEPTED"),
+        StatusChange(after_seconds=settle / 2, status="REQUESTED"),
+    ]
     if scenario.final_status == "REVERSED":
-        changes.append(StatusChange(settle, "SUCCEEDED"))
-        changes.append(StatusChange(settle + timings.reverse_after_seconds, "REVERSED"))
+        changes.append(StatusChange(after_seconds=settle, status="SUCCEEDED"))
+        reversed_at = settle + timings.reverse_after_seconds
+        changes.append(StatusChange(after_seconds=reversed_at, status="REVERSED"))
     else:
-        changes.append(StatusChange(settle, scenario.final_status, scenario.failure_code))
+        final = StatusChange(
+            after_seconds=settle,
+            status=scenario.final_status,
+            failure_code=scenario.failure_code,
+        )
+        changes.append(final)
     return changes
 
 
 def plan_deliveries(
     changes: list[StatusChange], delivery: WebhookDelivery, late_seconds: float
 ) -> list[Delivery]:
+    """The webhooks for the changes Xendit sends one for, delivered as `delivery` says."""
     notified = [change for change in changes if change.status in WEBHOOK_EVENT_BY_STATUS]
     if delivery == "lost":
         return []
@@ -117,6 +137,7 @@ def plan_deliveries(
 
 
 def status_at(changes: list[StatusChange], elapsed_seconds: float) -> StatusChange:
+    """The last change whose time has come, `elapsed_seconds` after acceptance."""
     current = changes[0]
     for change in changes:
         if change.after_seconds <= elapsed_seconds:
@@ -125,4 +146,4 @@ def status_at(changes: list[StatusChange], elapsed_seconds: float) -> StatusChan
 
 
 def _delivery(at: float, change: StatusChange) -> Delivery:
-    return Delivery(at, change, WEBHOOK_EVENT_BY_STATUS[change.status])
+    return Delivery(after_seconds=at, change=change, event=WEBHOOK_EVENT_BY_STATUS[change.status])

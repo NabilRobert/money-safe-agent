@@ -20,6 +20,8 @@ class Strict(BaseModel):
 
 
 class LineFields(Strict):
+    """One line item as the invoice prints it."""
+
     description: str
     quantity: int
     unit: str
@@ -56,13 +58,16 @@ class InvoiceDetails(Strict):
 
     def missing(self) -> list[str]:
         """The fields drafting needs that weren't read."""
-        needed = {
-            "number": self.number,
-            "issued_on": self.issued_on,
-            "total": self.total,
-            "lines": self.lines or None,
-        }
-        return [name for name, value in needed.items() if value is None]
+        missing: list[str] = []
+        if self.number is None:
+            missing.append("number")
+        if self.issued_on is None:
+            missing.append("issued_on")
+        if self.total is None:
+            missing.append("total")
+        if not self.lines:
+            missing.append("lines")
+        return missing
 
     def subtotal(self) -> int:
         """The printed DPP, or the sum of the lines when none is printed."""
@@ -90,6 +95,8 @@ class InvoiceFields(InvoiceDetails):
 
 
 class FakturFields(Strict):
+    """What the faktur pajak (the tax invoice) prints."""
+
     number: str | None  # 17 digits.
     replaces: str | None  # The faktur this one replaces; None for a normal faktur.
     selling_price: int | None  # "Harga Jual / Penggantian": the invoice's DPP.
@@ -98,12 +105,16 @@ class FakturFields(Strict):
 
 
 class CreditNoteFields(Strict):
+    """What a credit note prints."""
+
     number: str | None
     invoice_number: str | None  # The invoice it reduces.
     amount: int | None  # The reduction, PPN included.
 
 
 class AccountLetterFields(BaseModel):
+    """What a letter asking to change the bank account prints."""
+
     new_account: AccountMention | None
 
 

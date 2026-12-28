@@ -67,13 +67,16 @@ def _progress_open_attempt(
         _fail(
             session, payout, attempt, is_retryable=outcome.is_retryable, max_attempts=max_attempts
         )
-    elif _succeed(session, payout, attempt) and outcome.kind == "reversed":
-        # The first news we saw was REVERSED: the money reached the bank and came back,
-        # so the ledger records both.
-        _reverse(session, payout, attempt)
+    else:  # succeeded or reversed: either way the money reached the bank.
+        has_succeeded = _succeed(session, payout, attempt)
+        if has_succeeded and outcome.kind == "reversed":
+            # The first news we saw was REVERSED: the money reached the bank and came
+            # back, so the ledger records both.
+            _reverse(session, payout, attempt)
 
 
 def _succeed(session: Session, payout: Payout, attempt: PayoutAttempt) -> bool:
+    """Settle the attempt. Returns False when the payout can't move to succeeded."""
     if not move_payout(payout, "succeeded", "provider"):
         return False
     _close(attempt, "succeeded")

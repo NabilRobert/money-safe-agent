@@ -37,6 +37,8 @@ class UnexpectedPageLinkError(ValueError):
 
 
 class XenditClient:
+    """One connection to the provider's API: Xendit, its test mode, or the fake bank."""
+
     def __init__(self, settings: Settings) -> None:
         # Basic auth with the secret key as the user name and no password, as Xendit asks.
         self._http = httpx.Client(
@@ -65,7 +67,7 @@ class XenditClient:
 
     def find_transaction(self, reference_id: str) -> Transaction | None:
         """The balance transaction for the payout sent with this reference; None if none was."""
-        response = self._http.get("/transactions", params={"reference_id": reference_id})
+        response = self._http.get(TRANSACTIONS_PATH, params={"reference_id": reference_id})
         response.raise_for_status()
         transactions = TransactionList.model_validate_json(response.content).data
         if not transactions:
@@ -95,11 +97,20 @@ class XenditClient:
         while True:
             response.raise_for_status()
             page = TransactionList.model_validate_json(response.content)
-            transactions.update((transaction.id, transaction) for transaction in page.data)
-            next_href = next((link.href for link in page.links if link.rel == "next"), None)
+            for transaction in page.data:
+                transactions[transaction.id] = transaction
+            next_href = next_page_href(page)
             if not page.has_more or next_href is None:
                 return list(transactions.values())
             # The link keeps the filters; it must stay on this API, which has the key.
             if not next_href.startswith(f"{TRANSACTIONS_PATH}?"):
                 raise UnexpectedPageLinkError(next_href)
             response = self._http.get(next_href)
+
+
+def next_page_href(page: TransactionList) -> str | None:
+    """The page's link to the next page; None when it has none."""
+    for link in page.links:
+        if link.rel == "next":
+            return link.href
+    return None

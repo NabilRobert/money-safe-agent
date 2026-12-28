@@ -29,6 +29,8 @@ from app.providers.tables import ProviderEvent
 
 @dataclass(frozen=True)
 class EventAttempt:
+    """The payout attempt a stored webhook event is about."""
+
     payout_id: UUID
     attempt_number: int
     reference_id: str
@@ -55,7 +57,13 @@ def find_event_attempt_step(event_id: int) -> EventAttempt | None:
         ).one_or_none()
     if row is None:
         return None
-    return EventAttempt(*row)
+    payout_id, attempt_number, reference_id, provider_payout_id = row
+    return EventAttempt(
+        payout_id=payout_id,
+        attempt_number=attempt_number,
+        reference_id=reference_id,
+        provider_payout_id=provider_payout_id,
+    )
 
 
 @DBOS.workflow(name=EVENT_WORKFLOW_NAME)

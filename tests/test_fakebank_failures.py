@@ -36,7 +36,10 @@ def bank_with(account: str, *scenarios: Scenario, holder_name: str | None = None
         accept_timeout_seconds=0.3,
     )
     bank = TestClient(create_app(settings))
-    setup = {"holder_name": holder_name, "scenarios": [s.model_dump() for s in scenarios]}
+    setup = {
+        "holder_name": holder_name,
+        "scenarios": [scenario.model_dump() for scenario in scenarios],
+    }
     bank.put(f"/control/accounts/{account}", json=setup).raise_for_status()
     return bank
 
@@ -83,12 +86,10 @@ def test_scenarios_are_taken_in_order_and_the_last_repeats() -> None:
     account = new_account_number()
     failing = Scenario(final_status="FAILED", failure_code="TEMPORARY_TRANSFER_ERROR")
     bank = bank_with(account, failing, Scenario())
-    ids = [
-        bank.post("/v3/payouts", json=payout_body(f"ref-order-{n}", account_number=account)).json()[
-            "payout_id"
-        ]
-        for n in range(3)
-    ]
+    ids: list[str] = []
+    for number in range(3):
+        body = payout_body(f"ref-order-{number}", account_number=account)
+        ids.append(bank.post("/v3/payouts", json=body).json()["payout_id"])
     time.sleep(SETTLE_SECONDS + 0.1)
     statuses = [bank.get(f"/v3/payouts/{payout_id}").json()["status"] for payout_id in ids]
     assert statuses == ["FAILED", "SUCCEEDED", "SUCCEEDED"]
@@ -131,15 +132,20 @@ def test_rtgs_payout_after_cutoff_stays_accepted_past_the_normal_settle_time() -
 
 def test_duplicate_delivery_sends_each_webhook_three_times() -> None:
     deliveries = plan_deliveries(CHANGES, "duplicate", late_seconds=0)
-    assert [d.event for d in deliveries] == ["v3_payout.succeeded"] * 3 + ["v3_payout.reversed"] * 3
+    assert [delivery.event for delivery in deliveries] == ["v3_payout.succeeded"] * 3 + [
+        "v3_payout.reversed"
+    ] * 3
 
 
 def test_out_of_order_delivery_sends_the_newest_first() -> None:
     deliveries = plan_deliveries(CHANGES, "out_of_order", late_seconds=0)
-    assert [d.event for d in deliveries] == ["v3_payout.reversed", "v3_payout.succeeded"]
+    assert [delivery.event for delivery in deliveries] == [
+        "v3_payout.reversed",
+        "v3_payout.succeeded",
+    ]
     assert deliveries[0].after_seconds >= CHANGES[-1].after_seconds
 
 
 def test_late_delivery_comes_after_the_status_changed() -> None:
     deliveries = plan_deliveries(CHANGES, "late", late_seconds=10)
-    assert [d.after_seconds for d in deliveries] == [11.0, 12.0]
+    assert [delivery.after_seconds for delivery in deliveries] == [11.0, 12.0]

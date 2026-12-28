@@ -54,6 +54,7 @@ def hash_password(password: str, salt: bytes | None = None) -> str:
 
 
 def password_matches(password: str, stored: str) -> bool:
+    """Whether `password` is the one `stored` (from `hash_password`) was made from."""
     scheme, salt_hex, _ = stored.split("$")
     if scheme != "scrypt":
         return False

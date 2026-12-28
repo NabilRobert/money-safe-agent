@@ -46,12 +46,22 @@ def context_for(pack: Pack) -> CheckContext:
             number=pack.purchase_order.number,
             supply_kind=pack.invoice.kind,
             lines=[
-                OrderedLine(line.description, line.quantity, line.unit_price)
+                OrderedLine(
+                    description=line.description,
+                    quantity=line.quantity,
+                    unit_price=line.unit_price,
+                )
                 for line in pack.purchase_order.lines
             ],
         ),
-        received=[ReceivedLine(line.description, line.quantity) for line in pack.delivery.lines],
-        earlier=[EarlierInvoice(paid.number, paid.amount, paid.paid_on) for paid in pack.history],
+        received=[
+            ReceivedLine(description=line.description, quantity=line.quantity)
+            for line in pack.delivery.lines
+        ],
+        earlier=[
+            EarlierInvoice(number=paid.number, amount=paid.amount, on=paid.paid_on)
+            for paid in pack.history
+        ],
     )
 
 

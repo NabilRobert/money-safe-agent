@@ -13,6 +13,7 @@ from app.reading.fields import LineFields
 
 
 def check_three_way_match(context: CheckContext) -> list[Flag]:
+    """Flag an invoice whose PO or receipt isn't on record, or whose lines don't match them."""
     if context.order is None:
         return [
             Flag(
@@ -43,15 +44,18 @@ def line_flags(context: CheckContext, order: OrderRecord) -> list[Flag]:
     received = quantity_by_item(context.received or [])
     flags: list[Flag] = []
     for line in context.invoice.lines:
-        highest = ordered_prices.get(key_of(line.description))
+        highest = ordered_prices.get(item_key(line.description))
         if highest is None:
             flags.append(Flag("not_on_po", f"'{line.description}' isn't on PO {order.number}."))
         else:
             flags.extend(price_flags(line.description, line.unit_price, highest))
-    names = {key_of(line.description): line.description for line in context.invoice.lines}
+    # The invoice's own wording of each item, for the flag sentence.
+    description_by_key = {
+        item_key(line.description): line.description for line in context.invoice.lines
+    }
     if context.received is not None:
         for key, quantity in invoiced.items():
-            flags.extend(quantity_flags(names[key], quantity, received.get(key, 0)))
+            flags.extend(quantity_flags(description_by_key[key], quantity, received.get(key, 0)))
     return flags
 
 
@@ -79,20 +83,23 @@ def quantity_flags(description: str, invoiced: int, received: int) -> list[Flag]
 
 
 def highest_price_by_item(lines: list[OrderedLine]) -> dict[str, int]:
+    """Each item's highest unit price on the PO, by `item_key`."""
     prices: dict[str, int] = {}
     for line in lines:
-        key = key_of(line.description)
+        key = item_key(line.description)
         prices[key] = max(prices.get(key, 0), line.unit_price)
     return prices
 
 
 def quantity_by_item(lines: Sequence[ReceivedLine | LineFields]) -> dict[str, int]:
+    """Each item's quantity summed over its lines, by `item_key`."""
     totals: dict[str, int] = {}
     for line in lines:
-        key = key_of(line.description)
+        key = item_key(line.description)
         totals[key] = totals.get(key, 0) + line.quantity
     return totals
 
 
-def key_of(description: str) -> str:
+def item_key(description: str) -> str:
+    """The description lower-cased with its spacing collapsed, to pair lines by item."""
     return " ".join(description.lower().split())

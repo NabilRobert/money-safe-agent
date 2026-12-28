@@ -30,6 +30,8 @@ class PayoutNotFoundError(LookupError):
 
 @dataclass(frozen=True)
 class OpenAttempt:
+    """The attempt the workflow is sending, with what it needs to send it."""
+
     payout_id: UUID
     attempt_number: int
     reference_id: str  # Also the idempotency key (D22).
@@ -39,6 +41,9 @@ class OpenAttempt:
 
 
 def lock_payout(session: Session, payout_id: UUID) -> Payout:
+    """The payout, locked for this transaction.
+
+    Raises PayoutNotFoundError: the workflow only runs for payouts that exist."""
     # The row lock makes concurrent workflows for one payout take turns here.
     payout = session.get(Payout, payout_id, with_for_update=True)
     if payout is None:
@@ -55,7 +60,7 @@ def move_payout(payout: Payout, target: PayoutStatus, actor: Actor) -> bool:
     return True
 
 
-def _describe(attempt: PayoutAttempt, payout: Payout) -> OpenAttempt:
+def _as_open_attempt(attempt: PayoutAttempt, payout: Payout) -> OpenAttempt:
     return OpenAttempt(
         payout_id=attempt.payout_id,
         attempt_number=attempt.attempt_number,
@@ -78,19 +83,26 @@ def open_attempt(session: Session, payout_id: UUID) -> OpenAttempt | None:
         )
     )
     if existing is not None:
-        return _describe(existing, payout)
+        return _as_open_attempt(existing, payout)
     if payout.status != "approved":
         return None
-    last_number = session.scalar(
-        select(func.max(PayoutAttempt.attempt_number)).where(PayoutAttempt.payout_id == payout_id)
-    )
     attempt = PayoutAttempt(
-        payout_id=payout_id, attempt_number=(last_number or 0) + 1, status="open"
+        payout_id=payout_id, attempt_number=_next_attempt_number(session, payout_id), status="open"
     )
     session.add(attempt)
     session.flush()  # Writes the row, so the ledger entry's foreign key finds it.
     post_payout_entry(session, payout_id, attempt.attempt_number, "reserved", payout.amount)
-    return _describe(attempt, payout)
+    return _as_open_attempt(attempt, payout)
+
+
+def _next_attempt_number(session: Session, payout_id: UUID) -> int:
+    """1 for the payout's first attempt, else one past its last."""
+    last_number = session.scalar(
+        select(func.max(PayoutAttempt.attempt_number)).where(PayoutAttempt.payout_id == payout_id)
+    )
+    if last_number is None:
+        return 1
+    return last_number + 1
 
 
 def record_acceptance(

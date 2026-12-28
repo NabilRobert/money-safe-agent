@@ -23,6 +23,8 @@ DEV_MANIFEST = Path(__file__).parent.parent / "evals" / "devset-v1" / "manifest.
 
 
 class ManifestEntry(BaseModel):
+    """One pack of the split, with the hash its answer key must keep."""
+
     pack_id: str
     case: int
     seed: int
@@ -36,7 +38,10 @@ class Manifest(BaseModel):
 
 
 def dev_cases() -> list[int]:
-    cases = [case for case in CASES for _ in range(DEV_PACKS_PER_CASE)]
+    """The case of each dev pack, in order: every case a few times, safety cases once more."""
+    cases: list[int] = []
+    for case in CASES:
+        cases.extend([case] * DEV_PACKS_PER_CASE)
     return sorted([*cases, *SAFETY_CASES])
 
 

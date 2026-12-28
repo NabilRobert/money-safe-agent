@@ -39,6 +39,8 @@ class BankAccount(BaseModel):
 
 
 class Party(BaseModel):
+    """A company on the documents: the buyer or the supplier."""
+
     name: str
     legal_form: LegalForm
     # None when the supplier has no NPWP (a small trader); PPh 23 then doubles.
@@ -54,6 +56,8 @@ class Party(BaseModel):
 
 
 class Line(BaseModel):
+    """One line of a PO, delivery note or invoice."""
+
     description: str
     quantity: int = Field(gt=0)
     unit: str
@@ -99,6 +103,8 @@ class Invoice(BaseModel):
 
 
 class Faktur(BaseModel):
+    """The faktur pajak: the tax invoice a PKP supplier issues with the invoice."""
+
     number: str = Field(description="17 digits: transaction code, status code, DJP serial")
     issued_on: date
     dpp: int
@@ -157,6 +163,8 @@ class Expected(BaseModel):
 
 
 class Pack(BaseModel):
+    """One generated pack: the documents, the buyer's records and the answer."""
+
     pack_id: str
     case: int = Field(ge=1, le=14)
     buyer: Party

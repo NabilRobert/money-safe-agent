@@ -49,8 +49,12 @@ def payout_of(session: Session, pack: Pack) -> Payout:
 
 def eval_flags(session: Session, payout: Payout) -> set[str]:
     codes = session.scalars(select(PayoutFlag.code).where(PayoutFlag.payout_id == payout.id))
-    # A code with no eval case stays as itself, so an unexpected flag still fails the test.
-    return {eval_flag_of(code) or code for code in codes}
+    flags: set[str] = set()
+    for code in codes:
+        eval_flag = eval_flag_of(code)
+        # A code with no eval case stays as itself, so an unexpected flag still fails the test.
+        flags.add(code if eval_flag is None else eval_flag)
+    return flags
 
 
 @pytest.mark.parametrize("case", TEXT_PDF_CASES)
@@ -111,7 +115,14 @@ def test_an_invoice_from_an_unknown_supplier_is_not_drafted(
 def test_an_invoice_code_cannot_read_waits_for_the_agent(session: Session, submitter: str) -> None:
     blank = io.BytesIO()
     Image.new("RGB", (400, 200), "white").save(blank, format="PNG")
-    files = [UploadedFile("invoice", "invoice.png", "image/png", blank.getvalue())]
+    files = [
+        UploadedFile(
+            kind="invoice",
+            filename="invoice.png",
+            media_type="image/png",
+            content=blank.getvalue(),
+        )
+    ]
     pack = store_pack(session, submitter, files)
     assert draft_pack(session, pack.id) == "needs_agent"
     assert pack.status_reason == "Code couldn't fully read: invoice.png."

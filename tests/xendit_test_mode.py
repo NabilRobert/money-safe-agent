@@ -62,6 +62,8 @@ TEST_BANK_BIC = "BNINIDJA"
 
 @dataclass(frozen=True)
 class ForcedFailure:
+    """A test-mode account number and the failure code a payout to it ends with."""
+
     account_number: str
     failure_code: str
 
