@@ -27,6 +27,8 @@ MAX_FILES: Final = 10
 
 @dataclass(frozen=True)
 class UploadedFile:
+    """One file of an upload, with the kind the person named for it."""
+
     kind: DocumentKind
     filename: str
     media_type: str
@@ -46,6 +48,7 @@ def media_type_of(content: bytes) -> str | None:
 
 
 def check_files(files: list[UploadedFile]) -> None:
+    """Refuse a pack with the wrong number of files or invoices, or a file we can't take."""
     if not 1 <= len(files) <= MAX_FILES:
         raise PackRefused(f"A pack has 1 to {MAX_FILES} files; this one has {len(files)}.")
     invoices = sum(1 for file in files if file.kind == "invoice")
