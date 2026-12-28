@@ -2,10 +2,11 @@
 // detail, a supplier's name) is shown as the server wrote it.
 export default {
   app: {
-    title: 'Payouts waiting for a decision',
+    title: 'Supplier payouts',
     signOut: 'Sign out',
     signedInAs: '{name} ({role})',
   },
+  pages: { approvals: 'Approvals', reconciliation: 'Reconciliation' },
   roles: { ap_staff: 'AP staff', approver: 'Finance manager' },
   signIn: {
     heading: 'Sign in',
@@ -84,6 +85,31 @@ export default {
       delivery_note: 'Delivery note',
       credit_note: 'Credit note',
       account_letter: 'Bank letter',
+    },
+  },
+  reconciliation: {
+    runsHeading: 'Nightly checks',
+    noRuns: 'No check has run yet. The first runs at 01:00 WIB.',
+    mismatchCount: 'All agree | 1 mismatch | {count} mismatches',
+    reportHeading: 'Books against the provider, {day} (WIB)',
+    providerTook: 'The provider took',
+    booksShow: 'The books show',
+    difference: 'Difference',
+    transactions: 'Provider transactions',
+    feesBooked: 'Fees booked',
+    noMismatches: 'The provider and the books agree on every payout.',
+    kinds: {
+      duplicate_payout: 'Paid twice',
+      not_in_books: 'Not in the books',
+      missing_at_provider: 'Missing at the provider',
+      amount_difference: 'Amount differs',
+      fee_difference: 'Fee differs from the tariff',
+      late_status: 'Books not yet updated',
+      booked_paid_but_failed: 'Booked as paid, but it failed',
+      paid_but_booked_failed: 'Paid, but booked as failed',
+      reversal_not_booked: 'Reversal not booked',
+      status_mismatch: 'Statuses disagree',
+      unknown_provider_status: 'Unknown provider status',
     },
   },
   errors: {

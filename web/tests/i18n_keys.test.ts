@@ -5,7 +5,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import en from '@/i18n/en'
-import { DOCUMENT_KINDS, PAYOUT_STATUSES, ROLES } from '@/lib/schemas'
+import { PAGES } from '@/lib/pages'
+import { DOCUMENT_KINDS, MISMATCH_KINDS, PAYOUT_STATUSES, ROLES } from '@/lib/schemas'
 
 const SOURCE = join(__dirname, '..', 'src')
 const LITERAL_KEY = /(?<![\w$])\$?t\(\s*'([a-zA-Z_.]+)'/g // not emit('select')
@@ -35,11 +36,13 @@ describe('the message file', () => {
     expect(keys.filter((key) => !hasKey(key))).toEqual([])
   })
 
-  it('names every status, role and document kind', () => {
+  it('names every status, role, document kind, page and mismatch kind', () => {
     const keys = [
       ...PAYOUT_STATUSES.map((status) => `statuses.${status}`),
       ...ROLES.map((role) => `roles.${role}`),
       ...DOCUMENT_KINDS.map((kind) => `documents.kinds.${kind}`),
+      ...PAGES.map((name) => `pages.${name}`),
+      ...MISMATCH_KINDS.map((kind) => `reconciliation.kinds.${kind}`),
       ...['notApprover', 'drafter', 'flagged', 'notDrafted'].map((blocker) => `decision.blockers.${blocker}`),
     ]
     expect(keys.filter((key) => !hasKey(key))).toEqual([])
