@@ -3,25 +3,34 @@
 The journal rules for a payout (02, §6) are the table below. `post_payout_entry` writes
 one balanced two-line entry inside the caller's transaction. If the same (payout,
 attempt, event) is already posted, it writes nothing and says so, which is what lets the
-workflow's at-least-once steps run again safely.
+workflow's at-least-once steps run again safely. `post_fee_entry` does the same for the
+provider's fee, which the nightly reconciliation reads from the provider's report.
 """
 
-from typing import Final
+from typing import Final, TypedDict
 from uuid import UUID
 
 from sqlalchemy import insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.ledger.tables import AccountCode, EntryLine, JournalEntry, LedgerEvent
+from app.ledger.tables import AccountCode, EntryLine, JournalEntry, LedgerEvent, PayoutEvent
+
+
+class EntryLineRow(TypedDict):
+    entry_id: int
+    account_code: AccountCode
+    debit: int
+    credit: int
+
 
 # Event -> (debited account, credited account).
-EVENT_ACCOUNTS: Final[dict[LedgerEvent, tuple[AccountCode, AccountCode]]] = {
+EVENT_ACCOUNTS: Final[dict[PayoutEvent, tuple[AccountCode, AccountCode]]] = {
     "reserved": (AccountCode.UTANG_USAHA, AccountCode.KLIRING_PAYOUT),
     "settled": (AccountCode.KLIRING_PAYOUT, AccountCode.SALDO_PROVIDER),
     "released": (AccountCode.KLIRING_PAYOUT, AccountCode.UTANG_USAHA),
     # The bank returned money it had credited: owed to the supplier again (02, §6). The
-    # provider keeps its fee, which is booked apart (slice 7).
+    # provider keeps its fee, which `post_fee_entry` books apart.
     "reversed": (AccountCode.SALDO_PROVIDER, AccountCode.UTANG_USAHA),
 }
 
@@ -30,14 +39,48 @@ EVENT_DESCRIPTIONS: Final[dict[LedgerEvent, str]] = {
     "settled": "Provider reported SUCCEEDED: clearing paid out",
     "released": "Provider reported FAILED: amount owed to the supplier again",
     "reversed": "Provider reported REVERSED: amount owed to the supplier again",
+    "fee": "Provider's fee for the payout, from its transaction report",
 }
 
 
 def post_payout_entry(
-    session: Session, payout_id: UUID, attempt_number: int, event: LedgerEvent, amount: int
+    session: Session, payout_id: UUID, attempt_number: int, event: PayoutEvent, amount: int
 ) -> bool:
     """Post the event's entry. Returns False when it was already posted."""
-    entry_id = session.scalar(
+    entry_id = _add_entry(session, payout_id, attempt_number, event)
+    if entry_id is None:
+        return False
+    debited, credited = EVENT_ACCOUNTS[event]
+    session.execute(
+        insert(EntryLine),
+        [_line(entry_id, debited, debit=amount), _line(entry_id, credited, credit=amount)],
+    )
+    return True
+
+
+def post_fee_entry(
+    session: Session, payout_id: UUID, attempt_number: int, fee: int, vat: int
+) -> bool:
+    """Book the provider's fee and its VAT, paid out of our balance there (02, §6).
+    Returns False when the attempt's fee was already booked."""
+    entry_id = _add_entry(session, payout_id, attempt_number, "fee")
+    if entry_id is None:
+        return False
+    lines = [
+        _line(entry_id, AccountCode.BEBAN_ADMINISTRASI_BANK, debit=fee),
+        _line(entry_id, AccountCode.SALDO_PROVIDER, credit=fee + vat),
+    ]
+    if vat > 0:  # A line must move a positive amount.
+        lines.append(_line(entry_id, AccountCode.PPN_MASUKAN, debit=vat))
+    session.execute(insert(EntryLine), lines)
+    return True
+
+
+def _add_entry(
+    session: Session, payout_id: UUID, attempt_number: int, event: LedgerEvent
+) -> int | None:
+    """The new entry's id; None when this (payout, attempt, event) is already posted."""
+    return session.scalar(
         pg_insert(JournalEntry)
         .values(
             payout_id=payout_id,
@@ -48,14 +91,7 @@ def post_payout_entry(
         .on_conflict_do_nothing(constraint="one_posting_per_attempt_event")
         .returning(JournalEntry.id)
     )
-    if entry_id is None:
-        return False
-    debited, credited = EVENT_ACCOUNTS[event]
-    session.execute(
-        insert(EntryLine),
-        [
-            {"entry_id": entry_id, "account_code": debited, "debit": amount, "credit": 0},
-            {"entry_id": entry_id, "account_code": credited, "debit": 0, "credit": amount},
-        ],
-    )
-    return True
+
+
+def _line(entry_id: int, account: AccountCode, debit: int = 0, credit: int = 0) -> EntryLineRow:
+    return {"entry_id": entry_id, "account_code": account, "debit": debit, "credit": credit}

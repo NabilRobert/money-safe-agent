@@ -4,10 +4,12 @@ money-safe migrate
 money-safe worker
 money-safe tools --host 0.0.0.0 --port 8200
 money-safe pending-workflows
+money-safe reconcile --day 2026-12-27
 money-safe create-payout --supplier-name "CV Contoh Sinar" ... --drafted-by sari --approved-by budi
 money-safe create-user --username budi --display-name Budi --role approver
 """
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 import typer
@@ -21,6 +23,9 @@ from app.payouts.dbos_client import count_unfinished_workflows, enqueue_payout
 from app.payouts.hand_entry import HandEnteredPayout, insert_approved_payout
 from app.people.auth import create_user as add_user
 from app.people.tables import Role
+from app.providers.xendit import XenditClient
+from app.reconcile.period import day_before_in_wib, wib_day
+from app.reconcile.run import describe_run, reconcile_period, tariff_from
 from app.settings import get_settings
 from app.tools.http import create_tools_app
 from app.worker import run_worker
@@ -63,6 +68,29 @@ def pending_workflows() -> None:
         typer.echo("No unfinished workflows.")
     for version, count in sorted(counts.items()):
         typer.echo(f"version {version}: {count} unfinished")
+
+
+@cli.command()
+def reconcile(
+    day: Annotated[
+        datetime | None,
+        typer.Option(formats=["%Y-%m-%d"], help="The WIB date to check; yesterday if left out."),
+    ] = None,
+) -> None:
+    """Check one WIB day of the provider's report against the books, as the worker does
+    each night, and print what differs. Running a day again is safe."""
+    checked_day = day.date() if day is not None else day_before_in_wib(datetime.now(UTC))
+    settings = get_settings()
+    client = XenditClient(settings)
+    try:
+        result = reconcile_period(
+            get_sessionmaker(), client, wib_day(checked_day), tariff_from(settings)
+        )
+    finally:
+        client.close()
+    typer.echo(f"WIB day {checked_day}:")
+    for line in describe_run(result):
+        typer.echo(line)
 
 
 @cli.command("create-payout")
