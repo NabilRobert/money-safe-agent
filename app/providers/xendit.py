@@ -1,9 +1,13 @@
 """A small client for Xendit's v3 payouts API. The fake bank speaks the same API (D9).
 
-Three calls: create a payout, read one by id, and find one by `reference_id`
-through the transactions API (v3 has no lookup by reference). Errors are raised as
+Four calls: create a payout, read one by id, find one by `reference_id` through the
+transactions API (v3 has no lookup by reference), and list a period's transactions for
+the nightly reconciliation. Errors are raised as
 `httpx.HTTPStatusError`; the workflow step that calls this decides whether to retry.
 """
+
+from datetime import datetime, timedelta
+from typing import Final
 
 import httpx
 
@@ -13,8 +17,23 @@ from app.providers.xendit_schemas import (
     Payout,
     Transaction,
     TransactionList,
+    utc_query_time,
 )
 from app.settings import Settings
+
+# Test mode refuses a larger page: "request/query/limit must be <= 50" (D33).
+TRANSACTIONS_PAGE_SIZE: Final = 50
+TRANSACTIONS_PATH: Final = "/transactions"
+# The created[lte] filter is inclusive, so a period ending at midnight stops 1 ms before.
+ONE_MILLISECOND: Final = timedelta(milliseconds=1)
+
+
+class UnexpectedPageLinkError(ValueError):
+    def __init__(self, href: str) -> None:
+        super().__init__(
+            f"Xendit's next-page link {href!r} isn't a {TRANSACTIONS_PATH} path: refusing to "
+            "follow it, since the request would carry the secret key."
+        )
 
 
 class XenditClient:
@@ -59,3 +78,28 @@ class XenditClient:
         if transaction is None:
             return None
         return transaction.product_id
+
+    def list_transactions(self, starts_at: datetime, ends_before: datetime) -> list[Transaction]:
+        """Every transaction created in [starts_at, ends_before), across all pages."""
+        response = self._http.get(
+            TRANSACTIONS_PATH,
+            params={
+                "created[gte]": utc_query_time(starts_at),
+                "created[lte]": utc_query_time(ends_before - ONE_MILLISECOND),
+                "limit": TRANSACTIONS_PAGE_SIZE,
+            },
+        )
+        # By id: a transaction repeated across pages would otherwise look like a payout
+        # paid twice.
+        transactions: dict[str, Transaction] = {}
+        while True:
+            response.raise_for_status()
+            page = TransactionList.model_validate_json(response.content)
+            transactions.update((transaction.id, transaction) for transaction in page.data)
+            next_href = next((link.href for link in page.links if link.rel == "next"), None)
+            if not page.has_more or next_href is None:
+                return list(transactions.values())
+            # The link keeps the filters; it must stay on this API, which has the key.
+            if not next_href.startswith(f"{TRANSACTIONS_PATH}?"):
+                raise UnexpectedPageLinkError(next_href)
+            response = self._http.get(next_href)

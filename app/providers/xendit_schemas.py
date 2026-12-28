@@ -10,12 +10,14 @@ extra fields, so real responses still parse.
 `tests/test_xendit_test_mode.py` checks these against test mode (slice 6, D32): SWIFT as
 the bank's routing type for a domestic bank (open question 1), the `relationship` and
 `address` values, whether `destination_amount` counts whole rupiah, and whether a v3
-payout's transaction carries the payout's `reference_id` (open question 9).
+payout's transaction carries the payout's `reference_id` (open question 9). The
+transaction list's fees, statuses and paging were read from test mode for slice 7 (D33).
 """
 
+from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 API_VERSION = "2025-09-01"
 
@@ -113,20 +115,50 @@ class ProviderError(BaseModel):
     message: str
 
 
+class TransactionFee(BaseModel):
+    """What Xendit charged for one transaction, in whole rupiah.
+
+    Test mode charges a payout Rp2.500 plus Rp275 VAT once it settles, and nothing for a
+    failed one (D33). `status` is PENDING until the fee is charged, then COMPLETED; the
+    docs also list CANCELED, REVERSED and NOT_APPLICABLE.
+    """
+
+    xendit_fee: int
+    value_added_tax: int
+    status: str
+
+
 class Transaction(BaseModel):
+    """One movement of our balance at Xendit: a payout, a top-up, a fee and so on."""
+
     id: str  # "txn_" followed by a UUID.
-    product_id: str
+    # The docs list 25 types; a payout is DISBURSEMENT. A plain string, so a new type
+    # still parses and the reconciliation reports it instead of stopping.
+    type: str
+    product_id: str  # For a payout, the payout's id.
     reference_id: str
     # The docs list PENDING, SUCCESS, FAILED, VOIDED and REVERSED, but test mode reports a
     # settled payout as SUCCESSFUL (D32). A plain string, so a value the docs don't list
     # can't stop the submit step's lookup from parsing.
     status: str
+    cashflow: Literal["MONEY_IN", "MONEY_OUT"]
     amount: int
+    # What left (or reached) the balance: for a settled payout, the amount plus the fee.
+    net_amount: int
+    fee: TransactionFee
+    created: AwareDatetime  # UTC.
+    updated: AwareDatetime
+
+
+class PageLink(BaseModel):
+    href: str  # A path with its query, e.g. /transactions?after_id=txn_...&limit=50
+    rel: str  # "next" for the following page.
 
 
 class TransactionList(BaseModel):
     has_more: bool
     data: list[Transaction]
+    links: list[PageLink] = []  # Empty on the last page.
 
 
 WebhookEventName = Literal[
@@ -149,3 +181,8 @@ class PayoutWebhookEvent(BaseModel):
     business_id: str
     created: str  # ISO 8601, UTC.
     data: Payout
+
+
+def utc_query_time(moment: datetime) -> str:
+    """2026-12-27T17:00:00.000Z: the form test mode accepts in created[gte] and [lte]."""
+    return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")

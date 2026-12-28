@@ -1,8 +1,9 @@
-"""The fake bank's memory: the payouts it has accepted, found by id, key or reference.
+"""The fake bank's memory: the payouts it has accepted, found by id, key or reference,
+and listed as balance transactions the way Xendit test mode lists them (D33).
 
-Each payout is stored with its plan: status changes and webhooks (`timeline.py`). Its status is
-worked out when it is read, from how long ago it was accepted, so nothing runs in the
-background.
+Each payout is stored with its plan: status changes, webhooks and fee (`timeline.py`). Its
+status is worked out when it is read, from how long ago it was accepted, so nothing runs
+in the background.
 """
 
 import threading
@@ -10,11 +11,16 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Final, Literal
 
-from app.providers.xendit_schemas import CreatePayoutRequest, Payout, Transaction
-from fakebank.timeline import PayoutPlan, status_at
+from app.providers.xendit_schemas import (
+    CreatePayoutRequest,
+    Payout,
+    Transaction,
+    TransactionFee,
+)
+from fakebank.timeline import PayoutPlan, StatusChange, status_at
 
 # What test mode reports, not the docs' SUCCESS (D32).
 TransactionStatus = Literal["PENDING", "SUCCESSFUL", "FAILED", "VOIDED", "REVERSED"]
@@ -24,6 +30,10 @@ TRANSACTION_STATUS_BY_PAYOUT_STATUS: Final[dict[str, TransactionStatus]] = {
     "REJECTED": "FAILED",
     "REVERSED": "REVERSED",
 }
+# A fee is charged once a payout succeeds, and kept if it is later reversed (02, §5).
+CHARGED_STATUSES: Final = frozenset({"SUCCEEDED", "REVERSED"})
+# VAT on Xendit's fee: 11% (Rp275 on Rp2.500 in test mode, D33).
+FEE_VAT_PERCENT = 11
 
 
 @dataclass(frozen=True)
@@ -32,6 +42,7 @@ class StoredPayout:
     request: CreatePayoutRequest
     accepted_at: float  # time.monotonic() when it was accepted.
     plan: PayoutPlan
+    accepted_on: datetime  # The same moment by the wall clock, in UTC.
 
 
 def utc_timestamp() -> str:
@@ -59,7 +70,9 @@ class PayoutStore:
             earlier = self._by_key.get(key)
             if earlier is not None:
                 return earlier.accepted if earlier.request == request else None
-            stored = StoredPayout(self._accept(request), request, time.monotonic(), plan)
+            accepted = self._accept(request)
+            accepted_on = datetime.fromisoformat(accepted.created)
+            stored = StoredPayout(accepted, request, time.monotonic(), plan, accepted_on)
             self._by_key[key] = stored
             self._by_id[stored.accepted.payout_id] = stored
         if self._on_accept is not None:
@@ -72,7 +85,7 @@ class PayoutStore:
             stored = self._by_id.get(payout_id)
         if stored is None:
             return None
-        current = status_at(stored.plan.changes, time.monotonic() - stored.accepted_at)
+        current = self._current_change(stored)
         return stored.accepted.model_copy(
             update={"status": current.status, "failure_code": current.failure_code}
         )
@@ -80,20 +93,48 @@ class PayoutStore:
     def transactions_for(self, reference_id: str) -> list[Transaction]:
         with self._lock:
             matches = [s for s in self._by_id.values() if s.accepted.reference_id == reference_id]
-        transactions: list[Transaction] = []
-        for stored in matches:
-            payout = self.get(stored.accepted.payout_id)
-            assert payout is not None  # It came from the same store.
-            transactions.append(
-                Transaction(
-                    id=f"txn_{payout.payout_id.removeprefix('po-')}",
-                    product_id=payout.payout_id,
-                    reference_id=payout.reference_id,
-                    status=TRANSACTION_STATUS_BY_PAYOUT_STATUS.get(payout.status, "PENDING"),
-                    amount=payout.destination_amount,
-                )
-            )
-        return transactions
+        return [self._transaction(stored) for stored in matches]
+
+    def transactions_created(
+        self, starts_at: datetime | None, ends_at: datetime | None
+    ) -> list[Transaction]:
+        """Transactions created from starts_at to ends_at, both included, newest first.
+        None leaves that end of the period open."""
+        earliest = starts_at or datetime.min.replace(tzinfo=UTC)
+        latest = ends_at or datetime.max.replace(tzinfo=UTC)
+        with self._lock:
+            stored_payouts = list(self._by_id.values())
+        inside = [s for s in stored_payouts if earliest <= s.accepted_on <= latest]
+        # Created times are whole seconds, as in test mode; ties keep the order of arrival.
+        inside.sort(key=lambda stored: (stored.accepted_on, stored.accepted_at))
+        return [self._transaction(stored) for stored in reversed(inside)]
+
+    @staticmethod
+    def _current_change(stored: StoredPayout) -> StatusChange:
+        return status_at(stored.plan.changes, time.monotonic() - stored.accepted_at)
+
+    def _transaction(self, stored: StoredPayout) -> Transaction:
+        current = self._current_change(stored)
+        amount = stored.accepted.destination_amount
+        fee = TransactionFee(xendit_fee=0, value_added_tax=0, status="PENDING")
+        if current.status in CHARGED_STATUSES:
+            payout_fee = stored.plan.payout_fee
+            vat = payout_fee * FEE_VAT_PERCENT // 100
+            fee = TransactionFee(xendit_fee=payout_fee, value_added_tax=vat, status="COMPLETED")
+        return Transaction(
+            id=f"txn_{stored.accepted.payout_id.removeprefix('po-')}",
+            type="DISBURSEMENT",
+            product_id=stored.accepted.payout_id,
+            reference_id=stored.accepted.reference_id,
+            status=TRANSACTION_STATUS_BY_PAYOUT_STATUS.get(current.status, "PENDING"),
+            cashflow="MONEY_OUT",
+            amount=amount,
+            # What left the balance: test mode shows a failed payout's own amount (D33).
+            net_amount=amount + fee.xendit_fee + fee.value_added_tax,
+            fee=fee,
+            created=stored.accepted_on,
+            updated=stored.accepted_on + timedelta(seconds=current.after_seconds),
+        )
 
     @staticmethod
     def _accept(request: CreatePayoutRequest) -> Payout:

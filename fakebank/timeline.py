@@ -59,13 +59,13 @@ class Timings:
 class PayoutPlan:
     changes: list[StatusChange]
     deliveries: list[Delivery]
+    payout_fee: int  # Charged once the payout settles, before VAT.
 
 
 def plan_payout(scenario: Scenario, timings: Timings) -> PayoutPlan:
     changes = build_changes(scenario, timings)
-    return PayoutPlan(
-        changes, plan_deliveries(changes, scenario.webhooks, timings.late_webhook_seconds)
-    )
+    deliveries = plan_deliveries(changes, scenario.webhooks, timings.late_webhook_seconds)
+    return PayoutPlan(changes, deliveries, scenario.payout_fee)
 
 
 def waits_for_next_business_day(amount: int, accepted_at: datetime, holidays: set[date]) -> bool:
@@ -93,6 +93,8 @@ def plan_deliveries(
     changes: list[StatusChange], delivery: WebhookDelivery, late_seconds: float
 ) -> list[Delivery]:
     notified = [change for change in changes if change.status in WEBHOOK_EVENT_BY_STATUS]
+    if delivery == "lost":
+        return []
     if delivery == "out_of_order":
         # All arrive after the last change, newest first.
         last = notified[-1].after_seconds if notified else 0.0
