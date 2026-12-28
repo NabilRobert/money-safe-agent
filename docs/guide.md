@@ -435,6 +435,15 @@ period's payouts (a paid one's amount and fee; only the fee for a reversal) and 
 books show for the same attempts (Saldo Provider credits less debits). They are equal
 when nothing is wrong; the mismatches explain any difference.
 
+**Reading it back.** `GET /v1/reconciliation/runs` lists the latest runs, newest first,
+each with its balance check and mismatch count (`app/reconcile/report.py: list_runs`);
+`GET /v1/reconciliation/runs/{id}/mismatches` lists what one run found
+(`list_mismatches`). On the screen, the header's Reconciliation page
+(`web/src/pages/ReconciliationPage.vue`) opens the newest run: the WIB day it checked,
+the balance check with its difference, and each mismatch with a label for its kind
+(`components/ReconciliationReport.vue`). A kind the screen has no label for shows as the
+server sent it. The page is read only: a person acts on a mismatch through the runbook.
+
 ## Glossary
 
 | Term | Meaning | In the code |
@@ -531,11 +540,14 @@ when nothing is wrong; the mismatches explain any difference.
   (Jakarta time). Check a day by hand, or again: `money-safe reconcile --day YYYY-MM-DD`.
 - **A mismatch kind:** `MismatchKind` in `app/reconcile/tables.py`, a migration for the
   `known_mismatch_kind` check, the rule in `app/reconcile/matching.py`, and a test in
-  `tests/test_reconcile_matching.py`.
+  `tests/test_reconcile_matching.py`. For the screen's label: `MISMATCH_KINDS` in
+  `web/src/lib/schemas.ts` and `reconciliation.kinds` in `web/src/i18n/en.ts`.
 
 - **Words on the screen:** `web/src/i18n/en.ts`; `web/tests/i18n_keys.test.ts` fails on a
-  key the code uses but the file lacks. Money's locale and currency:
-  `web/src/lib/locale.ts`.
+  key the code uses but the file lacks. Money's locale and currency, and the date format
+  and time zone: `web/src/lib/locale.ts`.
+- **A page in the header:** `PAGES` in `web/src/lib/pages.ts`, its label at `pages.<name>`
+  in `en.ts`, and the page in `web/src/App.vue`.
 - **Which document a flag opens:** `FLAG_DOCUMENT` in `web/src/lib/approvals.ts`.
 - **A field the screen shows:** the API's view (`app/payouts/service.py`), the zod schema
   (`web/src/lib/schemas.ts`), then the component. Run the screen against a local API with
