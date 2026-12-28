@@ -18,7 +18,7 @@ from app.db import get_sessionmaker
 from app.packs.tables import Pack
 from app.payouts.tables import Payout
 from app.tools.server import TOOL_NAMES
-from tests.agent_support import ScriptedReader, stored_pack
+from tests.agent_support import TEST_SPENDING, ScriptedReader, stored_pack
 from tests.gateway_support import (
     ROUTE,
     RunningGateway,
@@ -34,7 +34,9 @@ UNTRUSTED_FENCE = "<<<UNTRUSTED"
 def run_through(gateway: RunningGateway, pack: Pack, reader: ScriptedReader) -> AgentRun:
     async def run() -> AgentRun:
         async with gateway_client(gateway.url, gateway.key) as client:
-            return await run_agent(get_sessionmaker(), pack.id, ApTools(client), reader)
+            return await run_agent(
+                get_sessionmaker(), pack.id, ApTools(client), reader, TEST_SPENDING
+            )
 
     return anyio.run(run)
 

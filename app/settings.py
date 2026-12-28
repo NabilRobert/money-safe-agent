@@ -71,6 +71,12 @@ class Settings(BaseSettings):
     model_base_url: str = ""
     model_api_key: str = ""
     model_id: str = "gpt-5-nano"
+    # The model's entry in app/spend/prices.yaml, provider included, which prices each
+    # call for the cost cap (D14). A model with no entry gets no call.
+    model_price_id: str = "openai-api/sumopod/gpt-5-nano"
+    # The cost cap: this much a month in US dollars, spent as a daily slice (D14). The
+    # project's whole live budget is $2 (D18).
+    model_monthly_budget_usd: float = Field(default=2.0, ge=0)
 
     @field_validator("provider_secret_key")
     @classmethod

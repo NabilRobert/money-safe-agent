@@ -179,9 +179,14 @@ sequenceDiagram
 2. **Pick the documents** (`runner.py: documents_to_read`): the pack's documents with no
    stored reading (`app/packs/drafting.py: unread_documents`), of the kinds the agent
    reads (invoice, faktur, credit note). Code read the rest already.
-3. **Run the graph** (`app/agent/graph.py`, LangGraph, D5): `read_documents`, then
+3. **Check the cost cap** (`runner.py: run_agent`, `app/spend/budget.py: budget_today`).
+   Today's slice is what's left of the month's budget (`MODEL_MONTHLY_BUDGET_USD`) over the
+   days left, today included, by WIB days. Once today's calls have spent it, the run
+   doesn't start: the pack waits for a person with "spending cap reached, back tomorrow".
+   Approved payouts never call a model, so they keep running.
+4. **Run the graph** (`app/agent/graph.py`, LangGraph, D5): `read_documents`, then
    `read_fields`, then `draft_payout`. A step that fails sets `stopped`, and the graph ends.
-4. **Read through the gateway** (`app/agent/tools_client.py: ApTools.read_document`).
+5. **Read through the gateway** (`app/agent/tools_client.py: ApTools.read_document`).
    The gateway (mcp-security-gateway, its own container; config in `ops/gateway/`)
    checks the agent's key, allows only the six tools, and writes an audit line before
    forwarding. The tools server (`app/tools/http.py`) answers only the gateway's own key;
@@ -189,16 +194,21 @@ sequenceDiagram
    to be drafted. On the way back the gateway scans the text with its built-in rules and
    ours (`app/checks/instruction_rules.yaml`). A flagged text is fenced as untrusted and
    logged (`on_suspicious: annotate`).
-5. **Read the fields** (`app/agent/reader.py: OpenAIReader`): one model call per document,
+6. **Read the fields** (`app/agent/reader.py: OpenAIReader`): one model call per document,
    with structured outputs in the kind's own schema. An invoice's is `InvoiceDetails`,
-   which has no account field (D26). Each call is counted on the pack (`model_calls`).
-6. **Draft** (`app/tools/drafting.py: draft_from_readings`, behind `draft_payout`). Code
+   which has no account field (D26). Each answer carries the tokens the call used
+   (`ModelAnswer.usage`); an endpoint that reports none stops the run, since the call
+   couldn't be counted.
+7. **Draft** (`app/tools/drafting.py: draft_from_readings`, behind `draft_payout`). Code
    refuses a reading for a document it already read, adds the accounts it reads from the
    text itself (`app/reading/invoice_reader.py: with_accounts_from`), stores the readings
    as step `agent`, and calls the same `draft_pack` as above: the same checks, flags and
    account on file.
-7. **Record** (`runner.py: record_run`): the model calls, and, when the run stopped
-   early or couldn't run at all, the reason. The pack stays `needs_agent` for a person.
+8. **Record** (`runner.py: record_run`): the calls are counted on the pack
+   (`model_calls`) and stored one row each in `model_calls`, priced from
+   `app/spend/prices.yaml` (`app/spend/budget.py: record_calls`). When the run stopped
+   early or couldn't run at all, the reason goes on the pack, which stays `needs_agent`
+   for a person.
 
 Run on a pack before code has read it (still `received`), the agent reads every document.
 That is how the eval measures the model alone (D21).
@@ -448,6 +458,9 @@ server sent it. The page is read only: a person acts on a mismatch through the r
 
 | Term | Meaning | In the code |
 |---|---|---|
+| Cost cap | The most the agent may spend on model calls: a monthly budget, spent as a daily slice (D14) | `app/spend/budget.py` |
+| Daily slice | What today may spend: what's left of the month's budget over the days left, today included, by WIB days | `BudgetToday.slice` |
+| Micro-dollar | A millionth of a US dollar, the unit spend is stored in, so totals stay whole numbers | `app/spend/prices.py` |
 | Approval screen | The one page where people clear flags and approve; `web/`, served at `/` | `web/src/pages/ApprovalPage.vue` |
 | Page image | A document page the server draws as a PNG, so no supplier file runs in the browser | `app/packs/pages.py` |
 | Content-Security-Policy | A response header telling the browser which scripts, styles and images a page may load; ours allows only its own | `app/api/screen.py: SCREEN_HEADERS` |
@@ -568,6 +581,9 @@ server sent it. The page is read only: a person acts on a mismatch through the r
   Each paid run is approved first (D18).
 - **The model or what it's told:** `MODEL_ID` and `MODEL_BASE_URL`; `INSTRUCTIONS` in
   `app/agent/reader.py`.
+- **The cost cap:** `MODEL_MONTHLY_BUDGET_USD` in `.env`. A new model needs its price in
+  `app/spend/prices.yaml` (same format as agent-eval-harness's, with a source and the date
+  checked) and `MODEL_PRICE_ID` set to its entry; without one the agent makes no call.
 - **What the gateway does with a flagged text:** `on_suspicious` in the gateway config
   (`annotate`, `block` or `log`).
 - **How a label is read:** the label tuples in `app/reading/invoice_reader.py`.
@@ -635,8 +651,9 @@ server sent it. The page is read only: a person acts on a mismatch through the r
   with `API_VALIDATION_ERROR`; the docs give no maximum. Its `created[lte]` filter
   includes its end, so a period ending at midnight asks up to 1 ms before.
 - **Test mode rate-limits reads.** Five payout reads every 3 seconds drew `429 Too Many
-  Requests`; the test-mode batch now polls one transaction listing instead, and the
-  nightly step retries a minute apart.
+  Requests`; the test-mode batch now polls one transaction listing instead. The nightly
+  step retries a minute apart, and the payout workflow's provider calls 5, 15 and 45
+  seconds apart (`PROVIDER_CALL_ATTEMPTS` in `app/payouts/workflow.py`).
 - **A next-page link is the provider's text.** Following it blindly would send the
   secret key wherever it points, so the client follows only `/transactions` paths.
 - **Test mode charges per payout, not in a daily lump.** Each settled payout's

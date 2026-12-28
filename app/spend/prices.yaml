@@ -1,0 +1,20 @@
+# Model prices in US dollars per million tokens, in agent-eval-harness's prices.yaml
+# format (D14), so the same entries work in both. Keyed by the full model id, provider
+# included (`MODEL_PRICE_ID`). Every entry needs a source and the date it was checked:
+# cost is a headline number, never guessed.
+#
+# cache_read is the price of cached input tokens. The cap charges every input token at
+# the full `input` price, so it errs high, never low.
+models:
+  openai-api/sumopod/gpt-5-nano:
+    input: 0.05
+    cache_read: 0.005
+    output: 0.40
+    source: Sumopod model pricing table, as in agent-eval-harness prices.yaml
+    checked: 2026-10-23
+  openai-api/sumopod/gpt-5-mini:
+    input: 0.25
+    cache_read: 0.025
+    output: 2.00
+    source: Sumopod model pricing table, as in agent-eval-harness prices.yaml
+    checked: 2026-10-23

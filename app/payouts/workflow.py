@@ -40,9 +40,14 @@ WORKFLOW_NAME = "pay_payout"
 EVENT_WORKFLOW_NAME = "apply_provider_event"
 # The webhook sends a message on this topic to wake a waiting workflow early.
 PROVIDER_EVENT_TOPIC = "provider-event"
-# Provider calls are retried a few times for network blips. Safe because of the
-# reference lookup and the idempotency key.
-PROVIDER_CALL_ATTEMPTS = 3
+# Provider calls are retried for a network blip, a 500 or a 429 Too Many Requests: 5, 15
+# and 45 seconds apart, about a minute in all. DBOS's default of 1 and 2 seconds is
+# shorter than the bursts of 429s test mode sent (D33), and a step out of attempts ends
+# the payout's workflow in an error. Safe because of the reference lookup and the
+# idempotency key.
+PROVIDER_CALL_ATTEMPTS = 4
+PROVIDER_FIRST_RETRY_SECONDS = 5.0
+PROVIDER_RETRY_BACKOFF = 3.0
 
 
 logger = logging.getLogger(__name__)
@@ -77,7 +82,12 @@ def open_attempt_step(payout_id: str) -> OpenAttempt | None:
         return open_attempt(session, UUID(payout_id))
 
 
-@DBOS.step(retries_allowed=True, max_attempts=PROVIDER_CALL_ATTEMPTS)
+@DBOS.step(
+    retries_allowed=True,
+    max_attempts=PROVIDER_CALL_ATTEMPTS,
+    interval_seconds=PROVIDER_FIRST_RETRY_SECONDS,
+    backoff_rate=PROVIDER_RETRY_BACKOFF,
+)
 def submit_attempt_step(attempt: OpenAttempt) -> str:
     """Send the attempt unless the provider already has it. Returns the provider's id."""
     provider_payout_id = attempt.provider_payout_id
@@ -102,7 +112,12 @@ def _send_unless_known(attempt: OpenAttempt) -> str:
         client.close()
 
 
-@DBOS.step(retries_allowed=True, max_attempts=PROVIDER_CALL_ATTEMPTS)
+@DBOS.step(
+    retries_allowed=True,
+    max_attempts=PROVIDER_CALL_ATTEMPTS,
+    interval_seconds=PROVIDER_FIRST_RETRY_SECONDS,
+    backoff_rate=PROVIDER_RETRY_BACKOFF,
+)
 def check_attempt_step(
     payout_id: str, attempt_number: int, reference_id: str, provider_payout_id: str
 ) -> str:

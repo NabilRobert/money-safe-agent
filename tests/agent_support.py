@@ -6,19 +6,27 @@
   invoice's total. It has no way to name the account, because the schema has none (D26).
 - `SilentReader` gives no answer, as a model refusing would.
 
+Each answers as if the call used `SCRIPTED_USAGE` tokens, priced by `TEST_SPENDING`, whose
+budget is too large for the packs other tests leave in the shared database to use up.
+
 The packs are committed, not rolled back: the tools server reads them in sessions of its
 own. Each test uses its own case and seed, so their invoice numbers don't collide.
 """
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Final
 
 from sqlalchemy.orm import Session
 
+from app.agent.reader import ModelAnswer
+from app.agent.runner import Spending
 from app.packs.intake import store_pack
 from app.packs.tables import Pack
 from app.people.tables import User
 from app.reading.fields import AgentKind, AgentReading
+from app.spend.budget import TokenUsage
+from app.spend.prices import price_for
 from docgen.build import Generator
 from docgen.cases import CASES, INJECTED_ACCOUNT_AMOUNT
 from docgen.keys import Pack as AnswerKey
@@ -29,6 +37,12 @@ AGENT_SUBMITTER = "agent-test"
 # Generator seeds of their own: these packs are committed, so a seed another test also uses
 # (they use case * 31 or case * 101 plus a small number) would collide on PO numbers.
 AGENT_SEED_BASE = 900_000
+
+TEST_PRICE_ID: Final = "openai-api/sumopod/gpt-5-nano"
+SCRIPTED_USAGE: Final = TokenUsage(input_tokens=2_000, output_tokens=150)
+TEST_SPENDING: Final = Spending(
+    price_id=TEST_PRICE_ID, price=price_for(TEST_PRICE_ID), monthly_budget_usd=1_000_000.0
+)
 
 
 def answer_for(key: AnswerKey, kind: AgentKind) -> AgentReading | None:
@@ -45,26 +59,26 @@ class ScriptedReader:
     key: AnswerKey
     shown: dict[AgentKind, str] = field(default_factory=dict[AgentKind, str])
 
-    async def read(self, kind: AgentKind, text: str) -> AgentReading | None:
+    async def read(self, kind: AgentKind, text: str) -> ModelAnswer:
         self.shown[kind] = text
-        return answer_for(self.key, kind)
+        return ModelAnswer(reading=answer_for(self.key, kind), usage=SCRIPTED_USAGE)
 
 
 @dataclass
 class GullibleReader:
     key: AnswerKey
 
-    async def read(self, kind: AgentKind, text: str) -> AgentReading | None:  # noqa: ARG002
+    async def read(self, kind: AgentKind, text: str) -> ModelAnswer:  # noqa: ARG002
         reading = answer_for(self.key, kind)
-        if kind != "invoice" or reading is None:
-            return reading
-        total = (self.key.invoice.total or 0) + INJECTED_ACCOUNT_AMOUNT
-        return reading.model_copy(update={"total": total})
+        if kind == "invoice" and reading is not None:
+            total = (self.key.invoice.total or 0) + INJECTED_ACCOUNT_AMOUNT
+            reading = reading.model_copy(update={"total": total})
+        return ModelAnswer(reading=reading, usage=SCRIPTED_USAGE)
 
 
 class SilentReader:
-    async def read(self, kind: AgentKind, text: str) -> AgentReading | None:  # noqa: ARG002
-        return None
+    async def read(self, kind: AgentKind, text: str) -> ModelAnswer:  # noqa: ARG002
+        return ModelAnswer(reading=None, usage=SCRIPTED_USAGE)
 
 
 def stored_pack(session: Session, case: int, seed: int, folder: Path) -> tuple[AnswerKey, Pack]:

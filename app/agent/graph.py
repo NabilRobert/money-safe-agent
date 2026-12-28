@@ -27,6 +27,7 @@ from langgraph.graph.state import CompiledStateGraph
 from app.agent.reader import FieldReader
 from app.agent.tools_client import ApTools, ToolRefused
 from app.reading.fields import AgentKind, AgentReading
+from app.spend.budget import TokenUsage
 from app.tools.drafting import DraftView
 
 
@@ -46,7 +47,7 @@ class AgentState(TypedDict):
     to_read: list[DocumentToRead]
     texts: dict[AgentKind, str]
     readings: dict[AgentKind, AgentReading]
-    model_calls: int
+    calls: list[TokenUsage]  # One per model call so far.
     drafted: DraftView | None  # None until draft_payout answers.
     stopped: str | None  # Why the run stopped early; None while it goes on.
 
@@ -56,7 +57,7 @@ class AgentUpdate(TypedDict, total=False):
 
     texts: dict[AgentKind, str]
     readings: dict[AgentKind, AgentReading]
-    model_calls: int
+    calls: list[TokenUsage]
     drafted: DraftView
     stopped: str
 
@@ -79,15 +80,15 @@ class AgentSteps:
 
     async def read_fields(self, state: AgentState) -> AgentUpdate:
         readings: dict[AgentKind, AgentReading] = {}
-        calls = state["model_calls"]
+        calls = list(state["calls"])
         for document in state["to_read"]:
-            calls += 1
-            reading = await self.reader.read(document.kind, state["texts"][document.kind])
-            if reading is None:
+            answer = await self.reader.read(document.kind, state["texts"][document.kind])
+            calls.append(answer.usage)
+            if answer.reading is None:
                 stopped = f"The model gave no reading of {document.filename}."
-                return {"model_calls": calls, "stopped": stopped}
-            readings[document.kind] = reading
-        return {"model_calls": calls, "readings": readings}
+                return {"calls": calls, "stopped": stopped}
+            readings[document.kind] = answer.reading
+        return {"calls": calls, "readings": readings}
 
     async def draft_payout(self, state: AgentState) -> AgentUpdate:
         try:
@@ -133,7 +134,7 @@ def first_state(pack_id: UUID, to_read: list[DocumentToRead]) -> AgentState:
         to_read=to_read,
         texts={},
         readings={},
-        model_calls=0,
+        calls=[],
         drafted=None,
         stopped=None,
     )
