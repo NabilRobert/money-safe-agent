@@ -77,7 +77,11 @@ def create_bank_change(
     supplier_id: UUID, body: Proposal, session: SessionDependency, user: CurrentUser
 ) -> BankChangeView:
     account = NewAccount(
-        body.bank_name, body.bank_code, body.bank_bic, body.account_number, body.account_holder_name
+        bank_name=body.bank_name,
+        bank_code=body.bank_code,
+        bank_bic=body.bank_bic,
+        account_number=body.account_number,
+        account_holder_name=body.account_holder_name,
     )
     change = propose(session, supplier_id, account, body.source, user)
     session.commit()

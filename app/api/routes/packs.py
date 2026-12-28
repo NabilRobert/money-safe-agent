@@ -23,12 +23,20 @@ OptionalFile = Annotated[UploadFile | None, File()]
 
 
 async def uploaded(kind: DocumentKind, upload: UploadFile | None) -> list[UploadedFile]:
+    """The upload field's file, as a list so the fields can be joined; empty if not sent."""
     if upload is None:
         return []
     # One byte over the cap is enough to refuse; the rest is never read.
     content = await upload.read(MAX_FILE_BYTES + 1)
-    media_type = media_type_of(content) or upload.content_type or "unknown"
-    return [UploadedFile(kind, upload.filename or kind, media_type, content)]
+    media_type = media_type_of(content)
+    if media_type is None:
+        # Not a type we take: keep the client's claim, which `check_files` refuses.
+        media_type = upload.content_type or "unknown"
+    return [
+        UploadedFile(
+            kind=kind, filename=upload.filename or kind, media_type=media_type, content=content
+        )
+    ]
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
