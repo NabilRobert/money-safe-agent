@@ -132,6 +132,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `app/reconcile/` | The nightly reconciliation: the WIB day (`period.py`), the books' side (`books.py`), the matching rules (`matching.py`), one run (`run.py`), the DBOS schedule (`workflow.py`), reading runs back for the API (`report.py`) |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
 | `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)); serves the built screen at `/` (`screen.py`) |
+| `app/tracing.py` | One OpenTelemetry trace per payout: the stored trace context, spans without content ([guide](docs/guide.md#one-trace-per-payout)) |
 | `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `tools`, `create-user`, `create-payout`, `pending-workflows`, `reconcile` |
 | `migrations/` | Alembic; the first migration holds the ledger's database rules |
 | `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |

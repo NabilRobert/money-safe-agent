@@ -454,10 +454,67 @@ the balance check with its difference, and each mismatch with a label for its ki
 (`components/ReconciliationReport.vue`). A kind the screen has no label for shows as the
 server sent it. The page is read only: a person acts on a mismatch through the runbook.
 
+## One trace per payout
+
+A payout's work runs in three processes (the API, the worker, the tools server) and can
+take days. It still shows as one trace in the trace viewer, from the pack to the ledger
+and the webhook (D13). Nothing keeps a span open for those days: the trace context is
+stored, and each later piece of work starts its span under it (`app/tracing.py`).
+
+```mermaid
+flowchart LR
+    pack["receive pack<br/>(API)"] --> draft["draft pack<br/>run checks"]
+    draft --> agent["invoke_agent<br/>chat, execute_tool"]
+    agent --> tools["tools/call<br/>(tools server)"]
+    pack --> approve["approve payout"]
+    approve --> workflow["pay_payout and its steps<br/>(worker, DBOS)"]
+    workflow --> provider["POST /v3/payouts<br/>post ledger entry"]
+    pack --> webhook["receive webhook"]
+    webhook --> event["apply_provider_event<br/>(worker, DBOS)"]
+```
+
+1. **Start** (`app/api/routes/packs.py: submit_pack`): `receive pack` is the trace's root.
+   `store_pack` saves its W3C `traceparent` on the pack (`packs.trace_context`). A
+   payout's trace is its pack's (`app/payouts/trace.py: trace_context_of_payout`).
+2. **Draft** (`app/packs/service.py: draft_and_commit`): `draft pack` under the stored
+   context, with `run checks` (`app/checks/run.py`) and, when the agent runs, its spans.
+3. **The agent** (`app/agent/runner.py: run_agent`): `invoke_agent payout drafter` holds
+   a `chat` span per model call (`reader.py`, with tokens and the cost in US dollars) and
+   an `execute_tool` span per tool call (`tools_client.py`). The MCP SDK adds its own
+   client span and carries the context in the call's `_meta`; the gateway passes `_meta`
+   through, and the tools server's `tools/call` spans join the trace.
+4. **Approve** (`app/api/routes/payouts.py: create_approval`): `approve payout` under the
+   stored context. The payout is queued from inside it, with the context
+   (`app/payouts/dbos_client.py: enqueue_payout`, DBOS's `otel_context`).
+5. **Pay** (the worker): DBOS makes a span for `pay_payout` and each step itself, under
+   the queued context, also after a restart. The provider client's requests are HTTP
+   spans (`app/providers/xendit.py`, OpenTelemetry's httpx instrumentation); each ledger
+   posting is a `post ledger entry` span (`app/ledger/posting.py`).
+6. **Across the provider:** the payout request carries the stored `traceparent` in its
+   `metadata` (`app/payouts/workflow.py: build_payout_request`), and Xendit sends the
+   metadata back in its webhooks. The stored value, not the current span's, so a retry
+   under the same idempotency key sends the same body.
+7. **The webhook** (`app/api/routes/webhooks.py`): `receive webhook` under the
+   traceparent from the metadata (`app/providers/webhooks.py: traceparent_of`); the
+   event workflow is queued with that context. A webhook with none starts its own trace.
+
+**What a span holds.** Ids, statuses, decisions, flag codes, counts, models, tokens and
+costs. Never supplier names, account numbers, amounts, document text or model output,
+and a failure gives only `error.type`, the exception's class, never its message
+(`app/tracing.py: span_under`). `tests/test_tracing_payout.py` checks a paid payout's
+trace for its supplier, account and amount.
+
+**Off by default.** With `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` empty, no tracer provider
+is installed, every span is a no-op, and no trace context is stored. FastAPI's own
+request spans are always off: each would be a trace of its own (`app/api/main.py`).
+
 ## Glossary
 
 | Term | Meaning | In the code |
 |---|---|---|
+| Trace, span | A trace is one piece of work followed across processes; a span is one step of it, with a start, an end and attributes | `app/tracing.py` |
+| traceparent | The W3C header naming a trace and the span to hang the next one under. Stored on the pack, so later work joins its trace | `packs.trace_context` |
+| OTLP | OpenTelemetry's protocol for sending spans; here over HTTP to agent-observability's Jaeger | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` |
 | Cost cap | The most the agent may spend on model calls: a monthly budget, spent as a daily slice (D14) | `app/spend/budget.py` |
 | Daily slice | What today may spend: what's left of the month's budget over the days left, today included, by WIB days | `BudgetToday.slice` |
 | Micro-dollar | A millionth of a US dollar, the unit spend is stored in, so totals stay whole numbers | `app/spend/prices.py` |
@@ -625,6 +682,11 @@ server sent it. The page is read only: a person acts on a mismatch through the r
   `FAKEBANK_CALLBACK_TOKEN`).
 - **A database rule:** a new Alembic migration in `migrations/versions/`; never edit an
   applied one. `alembic check` in CI catches table classes that drift from migrations.
+
+- **Tracing:** `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` in `.env` (empty turns it off).
+  A new span: `span_under` for work started from a stored trace, `child_span` inside one
+  (`app/tracing.py`); keep content out of its attributes (the guide's "One trace per
+  payout").
 
 - **The demo's packs:** `DEMO_CASES` in `docgen/demo.py`, then a new snapshot
   (`ops/demo/make-snapshot.sh`) copied to the server.
