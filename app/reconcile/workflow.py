@@ -20,11 +20,13 @@ NIGHTLY_SCHEDULE_NAME: Final = "nightly-reconciliation"
 # 01:00 WIB: an hour after the day closes, so status changes from late in the evening
 # are already in the provider's report.
 NIGHTLY_CRON: Final = "0 1 * * *"
-# A provider error (a 500, a timeout) is retried a few times before the night fails.
-STEP_ATTEMPTS: Final = 3
+# A provider error (a 500, a timeout, a 429 Too Many Requests) is retried a few times,
+# a minute apart and then longer, before the night fails. Nothing waits on the result.
+STEP_ATTEMPTS: Final = 4
+FIRST_RETRY_SECONDS: Final = 60.0
 
 
-@DBOS.step(retries_allowed=True, max_attempts=STEP_ATTEMPTS)
+@DBOS.step(retries_allowed=True, max_attempts=STEP_ATTEMPTS, interval_seconds=FIRST_RETRY_SECONDS)
 def reconcile_day_step(day_iso: str) -> int:
     """Reconcile one WIB day and return the run's id. At least once: a crash after the
     commit makes a second run of the same day, which books nothing twice."""
