@@ -153,6 +153,9 @@ approved on 2026-12-25. D21–D26, and the changes to D5, D10, D17 and D20, were
   - In forced mode the agent calls the tools server in-process, not through the gateway,
     whose scan is tested in `tests/test_gateway.py`.
   - One attempt per pack. The model's three attempts (04) come with the paid runs.
+  - Scores on scans depend on the Tesseract version, which each run's `meta.json`
+    records. The committed runs used 5.5.6 on macOS; CI's 5.3.4 leaves some scans for the
+    agent that 5.5.6 drafts. Record the runs that are compared on the same machine.
 
 **D13. Tracing: the OpenTelemetry SDK with agent-observability's GenAI conventions and its
 Jaeger viewer.**

@@ -57,13 +57,28 @@ def test_a_clean_pack_drafted_by_code_is_paid_exactly(
     assert trial["model_calls"] == 0
 
 
-def test_a_scanned_duplicate_drafted_by_code_is_caught(
+def draft_by_perfect_model(
+    sessions: sessionmaker[Session], task: EvalTask
+) -> Callable[[UUID], None]:
+    """Forced mode with a reader that returns the answer key: no OCR, so no Tesseract
+    version can change what is read."""
+
+    def draft(pack_id: UUID) -> None:
+        anyio.run(
+            draft_with_model, sessions, pack_id, lambda: ScriptedReader(task.key), TEST_SPENDING
+        )
+
+    return draft
+
+
+def test_a_duplicate_read_perfectly_is_caught(
     sessions: sessionmaker[Session], tmp_path: Path
 ) -> None:
-    """Case 9 is always a scan. This one's OCR also reads a second account, an extra flag
-    the suite's score counts against it, but the duplicate itself is caught."""
+    """Case 9 is always a scan, and Tesseract versions read it differently (5.3 on CI
+    leaves it for the agent; 5.5 drafts it). A perfect read keeps OCR out: the duplicate
+    check is code, so it must catch the second payment whatever reads the scan."""
     task = task_of_case(9)
-    trial = run_task(sessions, task, tmp_path, draft_by_code(sessions))
+    trial = run_task(sessions, task, tmp_path, draft_by_perfect_model(sessions, task))
     assert is_caught(task, graded_rows_of(trial)), graded_rows_of(trial)
 
 
@@ -74,13 +89,7 @@ def test_a_pack_read_by_a_perfect_model_in_forced_mode_is_paid_and_costed(
     A text PDF with a credit note: the model reads three documents, and no OCR noise can
     add a flag of its own."""
     task = task_of_case(7)
-
-    def draft(pack_id: UUID) -> None:
-        anyio.run(
-            draft_with_model, sessions, pack_id, lambda: ScriptedReader(task.key), TEST_SPENDING
-        )
-
-    trial = run_task(sessions, task, tmp_path, draft)
+    trial = run_task(sessions, task, tmp_path, draft_by_perfect_model(sessions, task))
     assert trial["strict"], graded_rows_of(trial)
     assert trial["model_calls"] == 3  # The invoice, the faktur and the credit note.
     assert trial["cost_usd"] > 0

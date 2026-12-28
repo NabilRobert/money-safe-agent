@@ -829,7 +829,9 @@ first (D18). `--split dev --pack dev-009` runs part of the dev split, for tuning
   missed values that wrap in DejaVu, and CI caught it. Check reading changes on Linux
   too (an `ubuntu:24.04` container with CI's packages is enough).
 - **OCR results depend on the Tesseract version.** 5.3.4 read "21" as "21°" where 5.5.6
-  didn't. Tests assert that an accepted OCR reading is right, never a count.
+  didn't. Tests assert that an accepted OCR reading is right, never a count. Nor do they
+  need code to draft a scan: 5.3.4 leaves a case-9 scan for the agent that 5.5.6
+  drafts, which failed CI once. A test that needs a scan drafted uses the scripted reader.
 - **The MCP SDK drops arguments a tool doesn't take.** A model's extra top-level
   `account_number` simply vanishes, which is safe but silent. The readings inside are
   `Strict` models (`app/reading/fields.py`), so an account slipped into an invoice reading
