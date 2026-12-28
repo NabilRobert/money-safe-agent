@@ -635,8 +635,9 @@ server sent it. The page is read only: a person acts on a mismatch through the r
   with `API_VALIDATION_ERROR`; the docs give no maximum. Its `created[lte]` filter
   includes its end, so a period ending at midnight asks up to 1 ms before.
 - **Test mode rate-limits reads.** Five payout reads every 3 seconds drew `429 Too Many
-  Requests`; the test-mode batch now polls one transaction listing instead, and the
-  nightly step retries a minute apart.
+  Requests`; the test-mode batch now polls one transaction listing instead. The nightly
+  step retries a minute apart, and the payout workflow's provider calls 5, 15 and 45
+  seconds apart (`PROVIDER_CALL_ATTEMPTS` in `app/payouts/workflow.py`).
 - **A next-page link is the provider's text.** Following it blindly would send the
   secret key wherever it points, so the client follows only `/transactions` paths.
 - **Test mode charges per payout, not in a daily lump.** Each settled payout's

@@ -493,8 +493,9 @@ regulations.**
     case (its holder name still succeeds).
   - test mode answers `429 Too Many Requests` when polled hard: five payout reads every
     3 seconds drew it within minutes. The nightly step therefore retries a minute apart,
-    then longer. The payout workflow's provider steps still retry 1 and 2 seconds apart,
-    so a burst of 429s can end a payout workflow in error; that is a follow-up.
+    then longer. The payout workflow's provider steps retried 1 and 2 seconds apart, so
+    a burst of 429s could end a payout workflow in error; they now retry 5, 15 and 45
+    seconds apart (slice 8).
 - **Not verified:** what a reversed transaction looks like (test mode can't reverse), so
   the fake bank keeps the transaction, marks it `REVERSED` and leaves the fee charged, as
   the fees page says. Also whether live Xendit sends the daily processing-fee lump the
