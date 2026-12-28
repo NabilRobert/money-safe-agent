@@ -28,6 +28,18 @@ Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
 All data is synthetic, and money moves only in a fake bank or Xendit test mode.
 
+## One payout, one trace
+
+Each payout is one OpenTelemetry trace, across the API and the worker and over the
+days it can take: the pack taken in, drafting and the checks, the approval, the
+durable workflow's steps, the provider calls and ledger postings, and the provider's
+webhook coming back (its trace id travels in the payout's metadata). The spans hold ids,
+statuses, tokens and costs, never names, accounts or amounts
+([guide](docs/guide.md#one-trace-per-payout)). Below, a pack code read on its own, so no
+agent spans, in agent-observability's Jaeger viewer:
+
+![One payout's trace in Jaeger, from receive pack to the webhook's provider event](docs/img/payout-trace.png)
+
 ## Run it
 
 ```bash
