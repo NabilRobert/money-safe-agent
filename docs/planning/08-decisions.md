@@ -131,8 +131,10 @@ Jaeger viewer.**
 - Rejected: FastAPI's built-in request spans (off), since each request would be a trace
   of its own, health checks included; a trace id derived from the pack's UUID, which
   would need a custom id generator and leave the root span missing.
-- Known gap: a worker stopped with SIGTERM can lose its last few seconds of spans (the
-  batch processor); the payout is unaffected.
+- Known gaps: a worker stopped with SIGTERM can lose its last few seconds of spans (the
+  batch processor), though the payout is unaffected; a hand-entered payout has no pack,
+  so each of its pieces starts a trace of its own; and the gateway at the pinned commit
+  makes no spans itself, so the trace goes from the agent straight to the tools server.
 
 **D14. Cost cap: a small budget module in Postgres.**
 - Design: the monthly cap is spent as a daily slice (Yosan's D65 design, re-implemented),
