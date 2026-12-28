@@ -37,6 +37,8 @@ class UnexpectedPageLinkError(ValueError):
 
 
 class XenditClient:
+    """One connection to the provider's API: Xendit, its test mode, or the fake bank."""
+
     def __init__(self, settings: Settings) -> None:
         # Basic auth with the secret key as the user name and no password, as Xendit asks.
         self._http = httpx.Client(
@@ -65,7 +67,7 @@ class XenditClient:
 
     def find_transaction(self, reference_id: str) -> Transaction | None:
         """The balance transaction for the payout sent with this reference; None if none was."""
-        response = self._http.get("/transactions", params={"reference_id": reference_id})
+        response = self._http.get(TRANSACTIONS_PATH, params={"reference_id": reference_id})
         response.raise_for_status()
         transactions = TransactionList.model_validate_json(response.content).data
         if not transactions:

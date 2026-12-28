@@ -20,6 +20,8 @@ from app.suppliers.tables import BankChange, Supplier
 
 @dataclass(frozen=True)
 class NewAccount:
+    """The bank account a bank change proposes for the supplier."""
+
     bank_name: str
     bank_code: str
     bank_bic: str
