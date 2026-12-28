@@ -17,6 +17,13 @@ dependencies = [
     "mcp==2.4.1",
     # The model client, pointed at an OpenAI-compatible endpoint (D5).
     "openai==3.76.1",
+    # One trace per payout (D13): spans sent over OTLP/HTTP to agent-observability's Jaeger.
+    # Pinned to the opentelemetry-api that DBOS and the MCP SDK already bring in.
+    "opentelemetry-exporter-otlp-proto-http==1.46.2",
+    "opentelemetry-sdk==1.46.2",
+    # The provider client's HTTP spans; instrumented per client, so the model and MCP
+    # clients don't get duplicate spans.
+    "opentelemetry-instrumentation-httpx==0.67b2",
     # Reads the instruction rules file, which is in the gateway's YAML format.
     "pyyaml==6.0.5",
     "pdfplumber==0.11.11",
