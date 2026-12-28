@@ -80,6 +80,43 @@ export const packSchema = z.object({
   documents: z.array(documentSchema),
 })
 
+// The mismatch kinds the screen has a label for (app/reconcile/tables.py). A kind is
+// parsed as any string, like a flag's code, so one added on the server still shows.
+export const MISMATCH_KINDS = [
+  'duplicate_payout',
+  'not_in_books',
+  'missing_at_provider',
+  'amount_difference',
+  'fee_difference',
+  'late_status',
+  'booked_paid_but_failed',
+  'paid_but_booked_failed',
+  'reversal_not_booked',
+  'status_mismatch',
+  'unknown_provider_status',
+] as const
+
+export const reconciliationRunSchema = z.object({
+  id: z.number().int(),
+  period_starts_at: z.string(), // included
+  period_ends_before: z.string(), // not included
+  provider_transactions: z.number().int(),
+  provider_money_out: z.number().int(), // from the provider's report
+  books_money_out: z.number().int(), // from the ledger, for the same payouts
+  fees_booked: z.number().int(),
+  mismatches: z.number().int(),
+  finished_at: z.string(),
+})
+
+export const mismatchSchema = z.object({
+  id: z.number().int(),
+  kind: z.string(),
+  reference_id: z.string(),
+  payout_id: z.string().nullable(), // null when the reference is none of ours
+  provider_transaction_id: z.string().nullable(), // null when the provider has none
+  detail: z.string(),
+})
+
 // app/api/problems.py: every refusal says what happened (title) and what to do (detail).
 export const problemSchema = z.object({ title: z.string(), detail: z.unknown().optional() })
 
@@ -91,3 +128,6 @@ export type Flag = z.infer<typeof flagSchema>
 export type Payout = z.infer<typeof payoutSchema>
 export type PackDocument = z.infer<typeof documentSchema>
 export type Pack = z.infer<typeof packSchema>
+export type MismatchKind = (typeof MISMATCH_KINDS)[number]
+export type ReconciliationRun = z.infer<typeof reconciliationRunSchema>
+export type Mismatch = z.infer<typeof mismatchSchema>

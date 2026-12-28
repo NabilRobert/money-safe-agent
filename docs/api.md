@@ -98,8 +98,8 @@ null otherwise; `pack_id` is null for a payout entered by hand, as this one was)
 |---|---|---|
 | `GET /v1/ledger/entries?payout_id=` | A payout's journal entries with their lines; `payout_id` is required | **1** |
 | `GET /v1/ledger/balances` | Balance per account | 7 |
-| `GET /v1/reconciliation/runs` | Nightly runs | 7 |
-| `GET /v1/reconciliation/runs/{id}/mismatches` | One row per mismatch, classified | 7 |
+| `GET /v1/reconciliation/runs?limit=` | The latest runs, newest first (31 by default, at most 366), each with its period, balance check (`provider_money_out`, `books_money_out`), `fees_booked` and mismatch count | **8** |
+| `GET /v1/reconciliation/runs/{id}/mismatches` | One row per mismatch, in the order found: `kind`, `reference_id`, `payout_id` (null when not ours), `provider_transaction_id` (null when the provider has none), `detail`. 404 for an unknown run | **8** |
 
 ### Housekeeping
 

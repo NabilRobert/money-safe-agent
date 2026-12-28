@@ -1,7 +1,7 @@
 // The approval page's state and the steps on it: the queue, the payout being reviewed with
 // its pack, and each decision. After a decision the queue reloads and the next waiting
 // payout opens, so a person works down the list without hunting for it.
-import { ApiError } from './api'
+import { messageOf } from './api'
 import { documentForFlag, isOpen, waitingPayouts } from './approvals'
 import { approvePayout, listPayouts, readPack, readPayout, rejectPayout, resolveFlag } from './payouts'
 import type { Flag, Pack, Payout, PayoutSummary } from './schemas'
@@ -29,7 +29,7 @@ export async function act(state: ApprovalState, step: () => Promise<void>): Prom
   try {
     await step()
   } catch (error) {
-    state.error = error instanceof ApiError || error instanceof Error ? error.message : String(error)
+    state.error = messageOf(error)
   } finally {
     state.busy = false
   }
