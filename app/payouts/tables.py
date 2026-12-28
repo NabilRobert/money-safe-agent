@@ -70,6 +70,10 @@ class Payout(Base):
     bank_bic: Mapped[str] = mapped_column(Text)
     account_number: Mapped[str] = mapped_column(Text)
     account_holder_name: Mapped[str] = mapped_column(Text)
+    # The recipient's address, copied from the supplier with the bank details; the
+    # provider asks for it on every payout.
+    street_address: Mapped[str] = mapped_column(Text)
+    city: Mapped[str] = mapped_column(Text)
     amount: Mapped[int] = mapped_column(BigInteger)
     description: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)

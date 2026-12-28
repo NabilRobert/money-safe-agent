@@ -1,6 +1,6 @@
 """A small client for Xendit's v3 payouts API. The fake bank speaks the same API (D9).
 
-Only three calls: create a payout, read one by id, and find one by `reference_id`
+Three calls: create a payout, read one by id, and find one by `reference_id`
 through the transactions API (v3 has no lookup by reference). Errors are raised as
 `httpx.HTTPStatusError`; the workflow step that calls this decides whether to retry.
 """
@@ -11,6 +11,7 @@ from app.providers.xendit_schemas import (
     API_VERSION,
     CreatePayoutRequest,
     Payout,
+    Transaction,
     TransactionList,
 )
 from app.settings import Settings
@@ -43,11 +44,18 @@ class XenditClient:
         response.raise_for_status()
         return Payout.model_validate_json(response.content)
 
-    def find_payout_id(self, reference_id: str) -> str | None:
-        """The provider's id for the payout sent with this reference; None if none was."""
+    def find_transaction(self, reference_id: str) -> Transaction | None:
+        """The balance transaction for the payout sent with this reference; None if none was."""
         response = self._http.get("/transactions", params={"reference_id": reference_id})
         response.raise_for_status()
         transactions = TransactionList.model_validate_json(response.content).data
         if not transactions:
             return None
-        return transactions[0].product_id
+        return transactions[0]
+
+    def find_payout_id(self, reference_id: str) -> str | None:
+        """The provider's id for the payout sent with this reference; None if none was."""
+        transaction = self.find_transaction(reference_id)
+        if transaction is None:
+            return None
+        return transaction.product_id

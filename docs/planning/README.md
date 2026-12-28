@@ -30,5 +30,5 @@ Synthetic data and test-mode money only. No real company, person or bank account
 - Target, shape and frameworks approved on 2026-12-25.
 - Whole plan reviewed on 2026-12-26: code-first reading to keep model cost near zero, payout
   attempts, the bank-change flow, two more eval cases, and the research doc (D21–D26).
-- Open before building: the Xendit test account (created by the owner at slice 6) and the
-  questions listed at the end of [08-decisions.md](08-decisions.md).
+- Xendit test account created at slice 6 (D32). Still open: the questions listed at the end
+  of [08-decisions.md](08-decisions.md).

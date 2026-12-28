@@ -398,6 +398,49 @@ regulations.**
     the limit and swaps about 15 MiB. Raising `mem_limit` is a server-sizing call for the
     deploy.
 
+**D32. Xendit test mode, as built (slice 6).**
+- **What is checked:** `tests/test_xendit_test_mode.py` makes the client's calls against
+  Xendit's real test mode, and `tests/test_xendit_test_mode_workflow.py` runs slice 2's
+  workflow cases there with DBOS, the database and the ledger. Test mode moves no money.
+  - Covered there: a payout paid and booked, the same payout run three times sent and
+    posted once, idempotent resend, a changed body refused (`DUPLICATE_ERROR`), and lookup
+    by `reference_id` before and after settling.
+  - Fake bank only: every failure. Xendit's "Test scenarios: payouts" page lists magic
+    account numbers for each failure code (123456, 999999, 121212, 98018521, and a holder
+    name for `SLS_RECIPIENT`), but v3 payouts to them stayed `REQUESTED` for over 45
+    minutes, and the sanctions one succeeded. Test mode also can't force a reversal, a
+    name mismatch, a reply timeout, a 500, webhook disorder or the RTGS cut-off.
+- **What test mode showed that the docs didn't:**
+  - The routing type for a domestic bank is `SWIFT`, with the BIC as its value. The
+    client and the fake bank had sent `SWIFT_BIC`, which isn't one of Xendit's values,
+    so every fake-bank test passed while real test mode refuses it with
+    `API_VALIDATION_ERROR` ("No identifiers were matching for the provided channel"). The type is now a `Literal`, so the fake bank refuses anything else.
+  - The recipient's `address.city` and `address.street_line_1` are required, though the
+    schema marks no address field required. Suppliers now keep a street and city, and
+    each payout copies them with the bank details (migration 0005).
+  - `destination_amount` is whole rupiah: Rp25.000 went out and the transaction shows
+    25000.
+  - A payout's transaction carries its `reference_id`, with the payout id as
+    `product_id`, and appears as soon as the payout is accepted (open question 9).
+  - A settled payout's transaction has status `SUCCESSFUL`, which the docs don't list
+    (they say `SUCCESS`). The schema refused it, so the lookup before a retry would have
+    crashed once a payout settled. `status` is now a plain string, and the fake bank
+    reports `SUCCESSFUL`.
+  - A test-mode payout settles in about 3 minutes. Test mode follows Xendit's live
+    partner status: during the Indonesia payouts disruption of 2026-12-27, BCA payouts
+    stayed `ROUTING` for hours while BNI and BRI settled. The tests pay BNI.
+- **How it runs:** by hand, with `XENDIT_TEST_SECRET_KEY` (a Development key with
+  Money-out write) in `.env`; skipped without it. Slice 7's balance check will also need
+  Balance read, which the key already has.
+  - Rejected: running them in CI on every push. Each run takes about half an hour of
+    real settling, depends on Xendit's partner status, and needs the key as a repository
+    secret. A manual workflow can come later if it earns its keep.
+- **Webhooks from test mode** wait for the deploy: Xendit can only call a public URL.
+  Until then every test-mode payout ends by polling, which the workflow already does.
+- **Sanctions-screening stops** (`SLS_SENDER`, `SLS_RECIPIENT`) go to `manual_review` with
+  their own reason instead of "unknown failure code": a retry can't clear them, and
+  Xendit doesn't describe them.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |
@@ -413,8 +456,8 @@ regulations.**
 
 ## Open questions
 
-1. **Xendit v3 domestic routing:** which `routing_type_1` value a domestic IDR bank uses
-   (probably SWIFT/BIC). Check in the dynamic schema sheet before slice 6.
+1. **Xendit v3 domestic routing:** settled in test mode (D32): `routing_type_1` `SWIFT`
+   with the bank's BIC.
 2. **Xendit fee:** the per-payout fee in Indonesia. The pricing page didn't load; Rp2.500 is
    from a marketing page.
 3. **Real Coretax faktur PDF layout:** no public copy was readable. A redacted real one would
@@ -429,6 +472,6 @@ regulations.**
    survey quoted second-hand; no peer-reviewed rate was found.
 8. **Blind realism test:** planned, but it needs a tester who works with Indonesian invoices.
 9. **Finding a v3 payout by `reference_id`:** v3 has no lookup by reference, so the submit
-   step uses `GET /transactions?reference_id=`. The docs don't say whether a v3 payout's
-   transaction carries the payout's `reference_id`, or that `product_id` is the payout id.
-   The fake bank assumes both; check in test mode in slice 6.
+   step uses `GET /transactions?reference_id=`. Settled in test mode (D32): the transaction
+   carries the payout's `reference_id`, with the payout id as `product_id`, as soon as the
+   payout is accepted.

@@ -33,6 +33,9 @@ class Supplier(Base):
     bank_bic: Mapped[str] = mapped_column(Text)
     account_number: Mapped[str] = mapped_column(Text)
     account_holder_name: Mapped[str] = mapped_column(Text)
+    # The provider asks for the recipient's address on every payout.
+    street_address: Mapped[str] = mapped_column(Text)
+    city: Mapped[str] = mapped_column(Text)
     # When the account last changed; None if it never has. Payouts wait 24 hours after.
     account_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

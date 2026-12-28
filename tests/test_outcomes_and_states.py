@@ -33,6 +33,13 @@ def test_provider_status_is_read_as(
     assert (outcome.kind, outcome.is_retryable) == (kind, is_retryable)
 
 
+@pytest.mark.parametrize("failure_code", ["SLS_SENDER", "SLS_RECIPIENT"])
+def test_sanctions_screening_stop_goes_to_a_person_with_its_reason(failure_code: str) -> None:
+    outcome = classify("FAILED", failure_code)
+    assert outcome.kind == "manual_review"
+    assert outcome.review_reason.startswith(f"sanctions screening stopped it ({failure_code})")
+
+
 def test_reversed_is_the_only_move_out_of_succeeded() -> None:
     moves_out = [target for (source, target) in TRANSITIONS if source == "succeeded"]
     assert moves_out == ["reversed"]

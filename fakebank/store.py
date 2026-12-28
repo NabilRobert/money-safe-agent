@@ -16,9 +16,10 @@ from typing import Final, Literal
 from app.providers.xendit_schemas import CreatePayoutRequest, Payout, Transaction
 from fakebank.timeline import PayoutPlan, status_at
 
-TransactionStatus = Literal["PENDING", "SUCCESS", "FAILED", "VOIDED", "REVERSED"]
+# What test mode reports, not the docs' SUCCESS (D32).
+TransactionStatus = Literal["PENDING", "SUCCESSFUL", "FAILED", "VOIDED", "REVERSED"]
 TRANSACTION_STATUS_BY_PAYOUT_STATUS: Final[dict[str, TransactionStatus]] = {
-    "SUCCEEDED": "SUCCESS",
+    "SUCCEEDED": "SUCCESSFUL",
     "FAILED": "FAILED",
     "REJECTED": "FAILED",
     "REVERSED": "REVERSED",

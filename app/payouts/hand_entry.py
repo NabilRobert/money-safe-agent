@@ -19,6 +19,8 @@ class HandEnteredPayout:
     bank_bic: str
     account_number: str
     account_holder_name: str
+    street_address: str
+    city: str
     amount: int  # Whole rupiah.
     description: str
     drafted_by: str
@@ -31,6 +33,8 @@ def insert_approved_payout(session: Session, entry: HandEnteredPayout) -> UUID:
         bank_bic=entry.bank_bic,
         account_number=entry.account_number,
         account_holder_name=entry.account_holder_name,
+        street_address=entry.street_address,
+        city=entry.city,
         amount=entry.amount,
         description=entry.description,
         status="approved",

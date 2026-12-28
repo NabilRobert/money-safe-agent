@@ -145,6 +145,8 @@ def write_payout(
         bank_bic=supplier.bank_bic,
         account_number=supplier.account_number,
         account_holder_name=supplier.account_holder_name,
+        street_address=supplier.street_address,
+        city=supplier.city,
         amount=outcome.amount,
         description=f"Invoice {number}"[:100],
         status="flagged" if outcome.flags else "drafted",
