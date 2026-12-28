@@ -491,6 +491,10 @@ regulations.**
     code. On 2026-12-28, 123456 failed with TEMPORARY_TRANSFER_ERROR in 5 minutes. The
     failure tests D32 dropped are back in the test-mode suites, without the sanctions
     case (its holder name still succeeds).
+  - test mode answers `429 Too Many Requests` when polled hard: five payout reads every
+    3 seconds drew it within minutes. The nightly step therefore retries a minute apart,
+    then longer. The payout workflow's provider steps still retry 1 and 2 seconds apart,
+    so a burst of 429s can end a payout workflow in error; that is a follow-up.
 - **Not verified:** what a reversed transaction looks like (test mode can't reverse), so
   the fake bank keeps the transaction, marks it `REVERSED` and leaves the fee charged, as
   the fees page says. Also whether live Xendit sends the daily processing-fee lump the

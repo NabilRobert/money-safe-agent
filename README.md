@@ -99,7 +99,7 @@ skip if it can't start, unless `MONEY_SAFE_REQUIRE_GATEWAY=1` (as in CI).
 The Xendit test-mode tests call Xendit's real test mode, which moves no money (D32). They
 need a Development key with write permission for Money-out and read permission for
 Transactions, as `XENDIT_TEST_SECRET_KEY` in `.env`, and skip without it; CI has none.
-They take about 35 minutes, most of it waiting for test mode to settle and fail payouts:
+They take about 20 minutes, most of it waiting for test mode to settle and fail payouts:
 
 ```bash
 MONEY_SAFE_TEST_ADMIN_URL=postgresql://postgres@localhost:55460/postgres uv run pytest tests/test_xendit_test_mode.py tests/test_xendit_test_mode_workflow.py

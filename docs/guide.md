@@ -622,6 +622,9 @@ when nothing is wrong; the mismatches explain any difference.
 - **Xendit's transaction list takes at most 50 a page.** A larger `limit` is refused
   with `API_VALIDATION_ERROR`; the docs give no maximum. Its `created[lte]` filter
   includes its end, so a period ending at midnight asks up to 1 ms before.
+- **Test mode rate-limits reads.** Five payout reads every 3 seconds drew `429 Too Many
+  Requests`; the test-mode batch now polls one transaction listing instead, and the
+  nightly step retries a minute apart.
 - **A next-page link is the provider's text.** Following it blindly would send the
   secret key wherever it points, so the client follows only `/transactions` paths.
 - **Test mode charges per payout, not in a daily lump.** Each settled payout's
