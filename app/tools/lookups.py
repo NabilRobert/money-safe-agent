@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.checks.amounts import normalised_number
+from app.packs.records import find_by_number
 from app.packs.tables import Document, Pack
 from app.purchasing.tables import (
     DeliveryNote,
@@ -79,10 +79,12 @@ def text_of_document(session: Session, document_id: UUID) -> str:
         raise Refusal(
             409, "Pack closed", "This document's pack is no longer waiting to be drafted."
         )
-    return document_text(document)[1]
+    _, text = document_text(document)
+    return text
 
 
 def supplier_by_npwp(session: Session, npwp: str) -> SupplierView | None:
+    """The supplier with this NPWP, without its bank account; None if there is none."""
     supplier = session.scalars(select(Supplier).where(Supplier.npwp == npwp)).first()
     if supplier is None:
         return None
@@ -92,9 +94,8 @@ def supplier_by_npwp(session: Session, npwp: str) -> SupplierView | None:
 
 
 def purchase_order_by_number(session: Session, number: str) -> PurchaseOrderView | None:
-    wanted = normalised_number(number)
-    orders = session.scalars(select(PurchaseOrder))
-    order = next((order for order in orders if normalised_number(order.number) == wanted), None)
+    """Any supplier's PO with this number, however it is written; None if there is none."""
+    order = find_by_number(session.scalars(select(PurchaseOrder)), number)
     if order is None:
         return None
     lines = session.scalars(
@@ -119,9 +120,8 @@ def purchase_order_by_number(session: Session, number: str) -> PurchaseOrderView
 
 
 def delivery_note_by_number(session: Session, number: str) -> DeliveryNoteView | None:
-    wanted = normalised_number(number)
-    notes = session.scalars(select(DeliveryNote))
-    note = next((note for note in notes if normalised_number(note.number) == wanted), None)
+    """The receipt with this number, however it is written; None if there is none."""
+    note = find_by_number(session.scalars(select(DeliveryNote)), number)
     if note is None:
         return None
     order = session.get_one(PurchaseOrder, note.purchase_order_id)

@@ -38,12 +38,15 @@ class AgentReadings(BaseModel):
 
 
 class DraftView(BaseModel):
+    """What `draft_payout` answers: how drafting went, and the flags left to resolve."""
+
     result: DraftResult
     payout_id: UUID | None  # None when no payout was drafted.
     open_flags: list[str]  # The flag codes a person must resolve before approval.
 
 
 def draft_from_readings(session: Session, pack_id: UUID, readings: AgentReadings) -> DraftView:
+    """Store the agent's readings of the documents code couldn't read, then draft the pack."""
     pack = session.get(Pack, pack_id, with_for_update=True)
     if pack is None:
         raise Refusal(404, "Not found", f"No pack has id {pack_id}.")
@@ -70,6 +73,7 @@ def refuse_readings_for_read_documents(readings: AgentReadings, unread: list[Doc
 
 
 def store_agent_reading(session: Session, document: Document, readings: AgentReadings) -> None:
+    """Store, as the agent's, the reading of `document` that `readings` gives."""
     _, text = document_text(document)
     fields = agent_fields(document, text, readings)
     store_reading(session, document.sha256, "agent", text, fields)
@@ -87,7 +91,11 @@ def agent_fields(document: Document, text: str, readings: AgentReadings) -> Docu
             "Reading missing",
             f"Code couldn't read {document.filename}: pass `{document.kind}`.",
         )
-    fields = with_accounts_from(reading, text) if isinstance(reading, InvoiceDetails) else reading
+    if isinstance(reading, InvoiceDetails):
+        # The agent's invoice has no accounts: code reads them from the text.
+        fields: DocumentFields = with_accounts_from(reading, text)
+    else:
+        fields = reading
     # Printed text is taken as printed: arithmetic errors reach the checks as they are.
     if not is_complete(fields, printed_text=True):
         raise Refusal(
@@ -97,6 +105,7 @@ def agent_fields(document: Document, text: str, readings: AgentReadings) -> Docu
 
 
 def draft_view(session: Session, pack_id: UUID, result: DraftResult) -> DraftView:
+    """The answer for the pack: its payout, if one was drafted, and its open flag codes."""
     payout = session.scalars(select(Payout).where(Payout.pack_id == pack_id)).first()
     if payout is None:
         return DraftView(result=result, payout_id=None, open_flags=[])

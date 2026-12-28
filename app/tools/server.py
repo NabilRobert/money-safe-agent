@@ -68,6 +68,7 @@ class InSession:
 
 
 def build_server(sessions: sessionmaker[Session]) -> MCPServer:
+    """The MCP server with the six tools, each run in a session made by `sessions`."""
     server = MCPServer(name=SERVER_NAME)
     run = InSession(sessions)
     add_lookups(server, run)
