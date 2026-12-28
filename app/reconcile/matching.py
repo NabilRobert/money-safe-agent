@@ -92,6 +92,7 @@ class Comparison:
 
 
 def books_state(events: frozenset[str]) -> State:
+    """The attempt's state as its ledger events show it; the latest event wins."""
     if "reversed" in events:
         return "reversed"
     if "settled" in events:
@@ -129,10 +130,11 @@ def compare(
         findings.extend(compare_attempt(transaction, books, tariff))
         if is_fee_charged(transaction):
             fees.append(fee_to_book(transaction, books))
-    return Comparison(findings, fees)
+    return Comparison(findings=findings, fees_to_book=fees)
 
 
 def fee_to_book(transaction: Transaction, books: AttemptBooks) -> FeeToBook:
+    """The fee the transaction was charged, for the attempt it paid."""
     return FeeToBook(
         payout_id=books.payout_id,
         attempt_number=books.attempt_number,
@@ -234,7 +236,14 @@ def is_tariff(transaction: Transaction, tariff: FeeTariff) -> bool:
 def finding(
     kind: MismatchKind, transaction: Transaction, books: AttemptBooks, detail: str
 ) -> Finding:
-    return Finding(kind, transaction.reference_id, books.payout_id, transaction.id, detail)
+    """A finding about a transaction matched to an attempt of ours."""
+    return Finding(
+        kind=kind,
+        reference_id=transaction.reference_id,
+        payout_id=books.payout_id,
+        provider_transaction_id=transaction.id,
+        detail=detail,
+    )
 
 
 def duplicate_payout(extra: Transaction, books: AttemptBooks) -> Finding:
@@ -250,7 +259,13 @@ def not_in_books(transaction: Transaction) -> Finding:
         f"The provider moved {rupiah(transaction.amount)} out ({transaction.type}, "
         f"{transaction.status}) under a reference this app never sent."
     )
-    return Finding("not_in_books", transaction.reference_id, None, transaction.id, detail)
+    return Finding(
+        kind="not_in_books",
+        reference_id=transaction.reference_id,
+        payout_id=None,
+        provider_transaction_id=transaction.id,
+        detail=detail,
+    )
 
 
 def missing_at_provider(books: AttemptBooks) -> Finding:
@@ -258,7 +273,13 @@ def missing_at_provider(books: AttemptBooks) -> Finding:
         f"The books show {rupiah(books.amount)} as {books_state(books.events)}; "
         "the provider has no transaction for the reference."
     )
-    return Finding("missing_at_provider", books.reference_id, books.payout_id, None, detail)
+    return Finding(
+        kind="missing_at_provider",
+        reference_id=books.reference_id,
+        payout_id=books.payout_id,
+        provider_transaction_id=None,
+        detail=detail,
+    )
 
 
 def provider_money_out(transactions: list[Transaction]) -> int:

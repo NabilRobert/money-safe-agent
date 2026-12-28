@@ -40,6 +40,8 @@ from app.settings import Settings
 
 @dataclass(frozen=True)
 class RunResult:
+    """What one run found and booked, as stored in its run row."""
+
     run_id: int
     provider_transactions: int
     provider_money_out: int  # Whole rupiah.
@@ -49,7 +51,10 @@ class RunResult:
 
 
 def tariff_from(settings: Settings) -> FeeTariff:
-    return FeeTariff(settings.provider_payout_fee, settings.provider_fee_vat_percent)
+    """The fee tariff the settings agree with the provider."""
+    return FeeTariff(
+        payout_fee=settings.provider_payout_fee, vat_percent=settings.provider_fee_vat_percent
+    )
 
 
 def reconcile_period(
