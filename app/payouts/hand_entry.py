@@ -15,6 +15,8 @@ from app.payouts.tables import Payout
 
 @dataclass(frozen=True)
 class HandEnteredPayout:
+    """A payout typed in by hand (`money-safe create-payout`), already approved."""
+
     supplier_name: str
     bank_bic: str
     account_number: str

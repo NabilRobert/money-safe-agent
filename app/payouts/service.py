@@ -98,7 +98,9 @@ def read_payout(session: Session, payout_id: UUID) -> PayoutView | None:
         drafted_by=payout.drafted_by,
         approved_by=payout.approved_by,
         flags=[FlagView.model_validate(flag, from_attributes=True) for flag in flags],
-        attempts=[AttemptView.model_validate(a, from_attributes=True) for a in attempts],
+        attempts=[
+            AttemptView.model_validate(attempt, from_attributes=True) for attempt in attempts
+        ],
         ledger_entries=list_entries(session, payout_id),
     )
 

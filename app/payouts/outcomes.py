@@ -54,6 +54,8 @@ SCREENING_CODES: Final[frozenset[FailureCode]] = frozenset({"SLS_SENDER", "SLS_R
 
 @dataclass(frozen=True)
 class ProviderOutcome:
+    """What one provider status means for the attempt it is about."""
+
     kind: OutcomeKind
     is_retryable: bool = False  # Only for "failed": may a new attempt be opened?
     # Why a person must look, for "manual_review"; empty otherwise.
@@ -64,6 +66,8 @@ def classify(status: str, failure_code: str | None) -> ProviderOutcome:
     """Read one provider status (and failure code) as an outcome for the attempt."""
     if status == "FAILED":
         return _classify_failure(failure_code)
+    # A loop rather than `KIND_BY_STATUS.get(status)`: `status` is any text the provider
+    # sent, and the table's keys are typed as the statuses we know.
     for known_status, kind in KIND_BY_STATUS.items():
         if known_status == status:
             return ProviderOutcome(kind)

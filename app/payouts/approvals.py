@@ -27,6 +27,7 @@ BANK_CHANGE_HOLD: Final = timedelta(hours=24)
 
 
 def locked_payout(session: Session, payout_id: UUID) -> Payout:
+    """The payout, locked for this transaction; a 404 refusal when there is none."""
     payout = session.get(Payout, payout_id, with_for_update=True)
     if payout is None:
         raise Refusal(404, "Payout not found", f"No payout has id {payout_id}: check the id.")
@@ -34,6 +35,7 @@ def locked_payout(session: Session, payout_id: UUID) -> Payout:
 
 
 def open_flag_count(session: Session, payout_id: UUID) -> int:
+    """How many of the payout's flags no one has resolved yet."""
     query = select(func.count()).where(
         PayoutFlag.payout_id == payout_id, PayoutFlag.resolved_at.is_(None)
     )
@@ -49,7 +51,10 @@ def replayed_decision(
     earlier = session.scalars(
         select(PayoutDecision).where(PayoutDecision.idempotency_key == key)
     ).first()
-    if earlier is not None and (earlier.payout_id, earlier.decision) != (payout_id, decision):
+    if earlier is None:
+        return None
+    is_same_request = earlier.payout_id == payout_id and earlier.decision == decision
+    if not is_same_request:
         raise Refusal(409, "Idempotency key reused", "That key was used for another request.")
     return earlier
 
@@ -65,7 +70,7 @@ def approve(
     payout.status = "approved"
     payout.approved_by = approver.username
     payout.updated_at = datetime.now(UTC)
-    return record(session, payout, approver, None, key)
+    return record_decision(session, payout, approver, None, key)
 
 
 def refuse_unless_approvable(
@@ -75,7 +80,7 @@ def refuse_unless_approvable(
         raise Refusal(403, "Not an approver", "Only an approver can approve a payout.")
     if approver.username == payout.drafted_by:
         raise Refusal(403, "Drafter can't approve", "A different approver must approve it (D19).")
-    if payout.status == "flagged" or open_flag_count(session, payout.id):
+    if payout.status == "flagged" or open_flag_count(session, payout.id) > 0:
         raise Refusal(409, "Payout is flagged", "Resolve every flag before approving.")
     if not can_move(payout.status, "approved", "checker"):
         raise Refusal(409, "Payout can't be approved", f"The payout is {payout.status}.")
@@ -119,10 +124,10 @@ def reject(
         raise Refusal(409, "Payout can't be rejected", f"The payout is {payout.status}.")
     payout.status = "rejected"
     payout.updated_at = datetime.now(UTC)
-    return record(session, payout, person, reason, key)
+    return record_decision(session, payout, person, reason, key)
 
 
-def record(
+def record_decision(
     session: Session, payout: Payout, person: User, reason: str | None, key: str | None
 ) -> PayoutDecision:
     """Store the decision the payout's new status records, with the draft version seen."""
