@@ -90,6 +90,8 @@ def to_date(printed: str | None) -> date | None:
             return date(year, month, day)
         day_text, month_name, year_text = printed.split(" ")
         month = MONTHS.get(month_name.lower())
-        return date(int(year_text), month, int(day_text)) if month else None
+        if month is None:
+            return None  # Not a month name we know.
+        return date(int(year_text), month, int(day_text))
     except ValueError:
         return None

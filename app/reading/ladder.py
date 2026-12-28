@@ -48,6 +48,8 @@ STEPS: Final[dict[str, ReadStep]] = {"pdf_text": "pdf_text", "ocr": "ocr", "agen
 
 @dataclass(frozen=True)
 class Reading:
+    """One document's reading, and which step of the ladder made it."""
+
     step: ReadStep | None  # None when no step could read the document fully.
     text: str
     fields: DocumentFields | None  # None when no step could read the document fully.
@@ -86,6 +88,7 @@ def document_text(document: Document) -> tuple[ReadStep, str]:
 def accept_if_complete(
     session: Session, document: Document, step: ReadStep, text: str, fields: DocumentFields
 ) -> Reading:
+    """The reading, stored, if it is complete; else a reading with no fields or step."""
     if not is_complete(fields, printed_text=step == "pdf_text"):
         return Reading(step=None, text=text, fields=None, from_cache=False)
     store_reading(session, document.sha256, step, text, fields)
@@ -95,6 +98,7 @@ def accept_if_complete(
 def store_reading(
     session: Session, sha256: str, step: ReadStep, text: str, fields: BaseModel
 ) -> None:
+    """Keep the reading under the file's hash, so the same file is never read again."""
     session.merge(
         DocumentRead(sha256=sha256, step=step, text=text, fields=fields.model_dump(mode="json"))
     )

@@ -37,6 +37,7 @@ def pdf_text(content: bytes) -> str | None:
 
 
 def words_on(page: Page) -> list[Word]:
+    """The page's words with where each sits, from pdfplumber."""
     return [
         Word(
             text=str(word["text"]),
@@ -52,20 +53,26 @@ def words_on(page: Page) -> list[Word]:
 def ocr_text(content: bytes, media_type: str) -> str:
     """OCR of an image, or of every page of a PDF that has no text layer."""
     images = pdf_page_images(content) if media_type == PDF_MEDIA_TYPE else [image_of(content)]
-    return "\n".join(
-        pytesseract.image_to_string(image, config=TESSERACT_CONFIG) for image in images
-    )
+    page_texts: list[str] = []
+    for image in images:
+        # Each call runs the tesseract program on one page.
+        page_texts.append(pytesseract.image_to_string(image, config=TESSERACT_CONFIG))
+    return "\n".join(page_texts)
 
 
 def image_of(content: bytes) -> Image.Image:
+    """The PNG or JPEG file as an RGB image."""
     with Image.open(io.BytesIO(content)) as image:
         return image.convert("RGB")
 
 
 def pdf_page_images(content: bytes) -> list[Image.Image]:
+    """Every page of the PDF drawn as an image, at the scale OCR reads best."""
     document = pypdfium2.PdfDocument(content)
     try:
-        pages = (document[index] for index in range(len(document)))
-        return [page.render(scale=OCR_RENDER_SCALE).to_pil() for page in pages]
+        images: list[Image.Image] = []
+        for index in range(len(document)):
+            images.append(document[index].render(scale=OCR_RENDER_SCALE).to_pil())
+        return images
     finally:
         document.close()
