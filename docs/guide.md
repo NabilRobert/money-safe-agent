@@ -1,6 +1,7 @@
 # Guide: how one payout moves through the code
 
-This guide follows one real payout from an uploaded pack to the ledger. It is kept in
+This guide follows one real payout from an uploaded pack to the ledger, then the nightly
+check of the ledger against the provider. It is kept in
 step with the code: a change that makes it wrong updates it in the same PR. Every
 endpoint, its caller and auth, and the slice that brings it, is in [api.md](api.md).
 
@@ -328,7 +329,7 @@ The fake bank produces each one on demand (`fakebank/scenarios.py`), and
 | Late webhook | polling settles the payout first; the late event finds nothing to change |
 | Duplicate webhooks | stored once per (provider payout id, status), applied once |
 | Webhooks out of order | the status is read from the provider, and backward moves are ignored |
-| REVERSED after SUCCEEDED | the provider-event workflow posts the reversal |
+| REVERSED after SUCCEEDED | the provider-event workflow posts the reversal; if its webhook is lost, the nightly reconciliation reports it |
 | Account-name mismatch | released, never retried |
 | RTGS after the 14:00 WIB cut-off, or a holiday | the workflow keeps waiting, with backoff, until it settles |
 | Sanctions screening stopped it (`SLS_SENDER`, `SLS_RECIPIENT`) | `manual_review`, with the reason; never retried |
@@ -337,11 +338,12 @@ The fake bank produces each one on demand (`fakebank/scenarios.py`), and
 Xendit asks for more than its schema says: the recipient's city and first street line are
 required, so suppliers keep a street and city and each payout copies them (D32).
 
-Xendit's test mode can't force any of these: its documented magic failure accounts never
-finish for v3 payouts. So `tests/test_xendit_test_mode_workflow.py` pays only successful
-payouts through the real API (once, and the same payout three times), and
-`tests/test_xendit_test_mode.py` checks the client's calls one by one. Every failure stays
-fake-bank only (D32).
+Xendit's test mode forces four failure codes through magic account numbers
+(`tests/xendit_test_mode.py: FORCED_FAILURES`). So `tests/test_xendit_test_mode_workflow.py`
+pays through the real API once, the same payout three times, a TEMPORARY_TRANSFER_ERROR
+retried until the last attempt fails, and an INVALID_DESTINATION that isn't retried;
+`tests/test_xendit_test_mode.py` checks the client's calls one by one. Test mode can't
+produce the rest of the table, which stays fake-bank only (D32, D33).
 
 ### What the database refuses on its own
 
@@ -357,9 +359,81 @@ in Postgres, so they hold even if app code is bypassed:
   unique indexes;
 - **a payout approved by its drafter:** a check constraint;
 - **an unknown attempt status or ledger event:** check constraints, widened for
-  reversals by `0003_reversals_and_review.py`.
+  reversals by `0003_reversals_and_review.py` and for the provider's fee by
+  `0006_reconciliation.py`.
 
 A database superuser can still switch triggers off; the app's login should never be one.
+
+## The nightly reconciliation
+
+Every night the books are checked against the provider's own report of what it did (D33).
+The payout workflow already reads each payout's status, so this catches what that can
+miss: a webhook that never came, a payout sent twice, a fee other than the tariff, money
+moved by someone else.
+
+```mermaid
+sequenceDiagram
+    participant W as Worker (DBOS schedule)
+    participant X as Xendit
+    participant DB as Postgres
+    W->>W: 01:00 WIB: workflow sched-nightly-reconciliation-<time>
+    W->>X: 1. GET /transactions?created[gte]=...&created[lte]=... (pages of 50)
+    W->>DB: 2. the attempts those references name, with their ledger events
+    W->>DB:    and the attempts sent that day the books show as paid
+    W->>X: 3. GET /transactions?reference_id= for each paid one the report lacks
+    W->>W: 4. compare: one finding per mismatch
+    W->>DB: 5. post each fee, write the run and its mismatches (one commit)
+```
+
+1. **The schedule.** `money-safe worker` (`app/worker.py: run_worker`) calls
+   `app/reconcile/workflow.py: schedule_nightly_reconciliation`, which registers a DBOS
+   schedule: 01:00 Asia/Jakarta, with backfill, so a worker that was down runs the
+   nights it missed. DBOS gives each night one workflow id, so it runs once. The
+   workflow `nightly_reconciliation` works out the WIB day before
+   (`app/reconcile/period.py: day_before_in_wib`) and runs `reconcile_day_step`.
+   `money-safe reconcile --day 2026-12-27` runs the same check by hand.
+2. **The period.** `period.py: wib_day` turns the WIB date into UTC times: the 28th in
+   Jakarta runs from 17:00 UTC on the 27th, because Xendit reports in UTC.
+3. **The report.** `app/providers/xendit.py: XenditClient.list_transactions` asks for
+   every transaction created in the period, 50 at a time (test mode refuses more), and
+   follows each `next` link. It refuses a link that isn't a `/transactions` path, since
+   each request carries the secret key. Money in, such as a top-up, is left out.
+4. **The books.** `app/reconcile/books.py: attempts_named` reads the attempts the
+   report's references name, with the ledger events posted for each. `attempts_paid_in`
+   reads the attempts sent in the period that the books show as paid. Any of those the
+   report doesn't list is looked up by reference (`find_transaction`): one sent at
+   23:59:59 WIB is in the next day's report, and one the provider has no record of is
+   missing.
+5. **The comparison.** `app/reconcile/matching.py: compare` boils each side down to one
+   state (in flight, paid, reversed or returned) and names each disagreement; the table
+   below lists them. It also lists each fee the provider charged.
+6. **The writing.** `app/reconcile/run.py: reconcile_period` books each fee
+   (`app/ledger/posting.py: post_fee_entry`: Dr Beban Administrasi Bank, Dr PPN Masukan,
+   Cr Saldo Provider), then writes a `reconciliation_runs` row with the balance check and
+   one `reconciliation_mismatches` row per finding, in one transaction. A fee is posted
+   once per attempt, so running a day again is safe.
+
+| Mismatch (02, §7) | What it means | A person then |
+|---|---|---|
+| `duplicate_payout` | the provider paid one payout more than once | opens a recovery case with the supplier |
+| `not_in_books` | money left under a reference this app never sent (a dashboard payout, a fee lump) | finds who sent it |
+| `missing_at_provider` | the books say paid; the provider has no record | checks the provider's dashboard |
+| `amount_difference` | the provider's amount isn't the payout's | checks both |
+| `fee_difference` | the fee charged isn't the tariff (`PROVIDER_PAYOUT_FEE`) | raises it with the provider |
+| `late_status` | the provider is final; the books still wait | lets the workflow catch up, or looks |
+| `booked_paid_but_failed` | the books say paid; the provider says failed | checks the provider, then corrects |
+| `paid_but_booked_failed` | the provider paid; the books say failed | stops any retry; corrects the books |
+| `reversal_not_booked` | the provider reversed a payout the books show as paid | books the reversal |
+| `status_mismatch` | any other pair of states | looks |
+| `unknown_provider_status` | a status this app doesn't know | looks |
+
+The fake bank seeds each one (`tests/test_reconciliation.py`): a second payout under the
+same reference with a new key, a reversal whose webhook is lost, a dearer fee.
+
+**The balance check.** Each run stores what the provider took out of our balance for the
+period's payouts (a paid one's amount and fee; only the fee for a reversal) and what the
+books show for the same attempts (Saldo Provider credits less debits). They are equal
+when nothing is wrong; the mismatches explain any difference.
 
 ## Glossary
 
@@ -428,6 +502,14 @@ A database superuser can still switch triggers off; the app's login should never
 | Durable sleep | `DBOS.sleep`: a wait that survives a restart | `pay_payout` |
 | Fake bank | A small app that speaks Xendit's v3 payout API, for tests and the demo (D9) | `fakebank/` |
 | Test mode | Xendit's sandbox: the real API with a Development key, where no money moves (D3, D32) | `tests/xendit_test_mode.py` |
+| Reconciliation | Checking the books against the provider's own report of what it did, every night (D33) | `app/reconcile/` |
+| WIB day | A day by the Jakarta clock (UTC+7), which the books close on; it starts at 17:00 UTC the day before | `app/reconcile/period.py: wib_day` |
+| Mismatch | One disagreement the reconciliation found, of one of eleven kinds | `app/reconcile/tables.py: MismatchKind` |
+| Balance check | What the provider took from our balance for a day's payouts, against what the books show | `ReconciliationRun.provider_money_out`, `books_money_out` |
+| Tariff | The fee agreed with the provider per payout (Rp2.500) and the VAT rate on it (11%) | `PROVIDER_PAYOUT_FEE`, `PROVIDER_FEE_VAT_PERCENT` |
+| Beban Administrasi Bank | Bank charges: the expense account for the provider's fee | `AccountCode.BEBAN_ADMINISTRASI_BANK` |
+| PPN Masukan | Input VAT: the VAT on the fee, which can be claimed back | `AccountCode.PPN_MASUKAN` |
+| DBOS schedule | A cron line DBOS keeps in Postgres; each run is a workflow with an id per scheduled time | `app/reconcile/workflow.py` |
 | Routing type | How a payout names the recipient's bank; a domestic bank is `SWIFT` with its BIC as the value | `AccountDetails.routing_type_1` |
 | Xendit v3 | The payout provider's API: `POST /v3/payouts`, `GET /v3/payouts/{id}`, `GET /transactions` | `app/providers/` |
 | Webhook | The provider calling us when a payout's status changes | `app/api/routes/webhooks.py` |
@@ -442,6 +524,14 @@ A database superuser can still switch triggers off; the app's login should never
 - **Pay through Xendit's test mode instead of the fake bank:** set `PROVIDER_BASE_URL` to
   `https://api.xendit.co` and `PROVIDER_SECRET_KEY` to a Development key; a live key is
   refused at start-up. Webhooks then need a public URL set in Xendit's dashboard.
+
+- **The fee tariff:** `PROVIDER_PAYOUT_FEE` and `PROVIDER_FEE_VAT_PERCENT` in `.env`;
+  defaults in `app/settings.py`.
+- **When the nightly reconciliation runs:** `NIGHTLY_CRON` in `app/reconcile/workflow.py`
+  (Jakarta time). Check a day by hand, or again: `money-safe reconcile --day YYYY-MM-DD`.
+- **A mismatch kind:** `MismatchKind` in `app/reconcile/tables.py`, a migration for the
+  `known_mismatch_kind` check, the rule in `app/reconcile/matching.py`, and a test in
+  `tests/test_reconcile_matching.py`.
 
 - **Words on the screen:** `web/src/i18n/en.ts`; `web/tests/i18n_keys.test.ts` fails on a
   key the code uses but the file lacks. Money's locale and currency:
@@ -526,8 +616,18 @@ A database superuser can still switch triggers off; the app's login should never
   the payout id as `product_id`, as soon as the payout is accepted (D32).
 - **Test mode follows Xendit's live bank status.** During an Indonesia payouts
   disruption, test-mode payouts to BCA stayed `ROUTING` for hours while BNI's settled in
-  about 3 minutes. A test-mode run that hangs is worth checking against status.xendit.co
-  before the code.
+  about 3 minutes, and the magic failure accounts took about three hours to fail. Slice 6
+  wrongly concluded they never fail (D33). A test-mode run that hangs is worth checking
+  against status.xendit.co before the code.
+- **Xendit's transaction list takes at most 50 a page.** A larger `limit` is refused
+  with `API_VALIDATION_ERROR`; the docs give no maximum. Its `created[lte]` filter
+  includes its end, so a period ending at midnight asks up to 1 ms before.
+- **A next-page link is the provider's text.** Following it blindly would send the
+  secret key wherever it points, so the client follows only `/transactions` paths.
+- **Test mode charges per payout, not in a daily lump.** Each settled payout's
+  transaction carries its own Rp2.500 fee and Rp275 VAT, and a failed one is charged
+  nothing. The docs describe a daily lump sum for processing fees; if live Xendit sends
+  one, it shows up as `not_in_books`.
 - **The fake bank can only be as right as our reading of the docs.** Until slice 6 both
   the client and the fake bank sent routing type `SWIFT_BIC`, which Xendit doesn't have,
   so every test passed against the fake bank while real test mode refuses every such

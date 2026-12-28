@@ -19,7 +19,7 @@ committed and linked from the README by the end of slice 8.
 | Bank-change tests | a change needs a recorded call-back and a second person; payouts are held 24 hours; `draft_payout` has no account field | `test_payout_held_for_24_hours_after_bank_change` |
 | Duplicate tests | `INV-001` and `INV001` match; the same amount within 30 days is flagged | `test_invoice_number_punctuation_does_not_hide_duplicate` |
 | Reading-ladder tests | each step returns the fields or passes the document down | `test_clean_text_pdf_needs_no_model_call` |
-| Reconciliation tests | each mismatch class is detected and classified | `test_reversal_after_success_is_reported` |
+| Reconciliation tests | each mismatch class is detected and classified | `test_reversal_the_books_missed_is_reported` |
 
 Each new test is mutation-checked once: break the code, watch the test fail, restore it.
 

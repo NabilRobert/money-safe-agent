@@ -7,7 +7,7 @@ double-entry ledger the database itself keeps balanced, and nightly reconciliati
 **The claim it proves:** no payout is ever paid twice, lost or booked wrong, even when a
 step fails partway.
 
-Status: **slice 6 of 8 built: the real Xendit client, checked in test mode.** A person uploads a supplier's
+Status: **slice 7 of 8 built: nightly reconciliation.** A person uploads a supplier's
 pack; code reads it (PDF text, then OCR), checks it against the buyer's PO, receipt and
 payment history, and drafts a payout to the account on file, flagged where a check fails.
 On one page, a second person sees the draft, each flag with its reason and the source
@@ -20,7 +20,9 @@ approved, the durable workflow pays it at a fake bank and books it in a double-e
 ledger that stays balanced through every failure the fake bank can throw, including a
 worker killed mid-payout (`ops/crash-demo.sh`). The public demo lists two ordinary
 accounts on its sign-in page and resets every night from a snapshot (`ops/demo/`). The
-same client and workflow also pay through Xendit's real test mode (D32). No model
+same client and workflow also pay through Xendit's real test mode (D32). Every night the
+worker checks the ledger against the provider's transaction report for the WIB day just
+ended, books each fee, and records every mismatch (D33). No model
 has been called yet: the tests use a scripted stand-in, and each paid run is approved first.
 Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
@@ -50,7 +52,9 @@ approve. A pack is drafted only for a supplier whose records (PO,
 receipt, account on file) are in the database: `tests/test_end_to_end.py` loads a
 generated pack's records with `docgen/seed.py` and runs this whole path, and the demo
 slice adds a one-command seed for the stack. Open `/v1/payouts/<id>` to watch a payout go
-from `approved` to `succeeded`, with its two ledger entries. Stop with
+from `approved` to `succeeded`, with its two ledger entries. The worker reconciles each WIB
+day at 01:00 Jakarta time; to check a day now, run
+`docker compose run --rm worker money-safe reconcile --day 2026-12-27`. Stop with
 `docker compose down`. Every endpoint is in [docs/api.md](docs/api.md).
 
 The agent is off until it has a gateway and a model. To turn it on, copy
@@ -93,8 +97,9 @@ The gateway tests start the real gateway, installed by `uvx` from its pinned com
 skip if it can't start, unless `MONEY_SAFE_REQUIRE_GATEWAY=1` (as in CI).
 
 The Xendit test-mode tests call Xendit's real test mode, which moves no money (D32). They
-need a Development key with write permission for Money-out, as `XENDIT_TEST_SECRET_KEY`
-in `.env`, and skip without it; CI has none. They take a few minutes:
+need a Development key with write permission for Money-out and read permission for
+Transactions, as `XENDIT_TEST_SECRET_KEY` in `.env`, and skip without it; CI has none.
+They take about 35 minutes, most of it waiting for test mode to settle and fail payouts:
 
 ```bash
 MONEY_SAFE_TEST_ADMIN_URL=postgresql://postgres@localhost:55460/postgres uv run pytest tests/test_xendit_test_mode.py tests/test_xendit_test_mode_workflow.py
@@ -122,10 +127,11 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `app/parsing/` | The rupiah amount parser, copied from ava-finance-agent |
 | `app/payouts/` | Approval and flags (`approvals.py`), the payout workflows (`workflow.py`, `event_workflow.py`, DBOS), the state machine (`states.py`, `outcomes.py`, `progress.py`), attempts, hand entry |
 | `app/suppliers/`, `app/purchasing/`, `app/people/` | Supplier records and bank changes; POs, receipts and paid invoices; users and sign-in |
-| `app/ledger/` | The double-entry tables and `post_payout_entry` |
+| `app/ledger/` | The double-entry tables, `post_payout_entry` and `post_fee_entry` |
+| `app/reconcile/` | The nightly reconciliation: the WIB day (`period.py`), the books' side (`books.py`), the matching rules (`matching.py`), one run (`run.py`), the DBOS schedule (`workflow.py`) |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
 | `app/api/` | The HTTP app; thin routes in `app/api/routes/` ([docs/api.md](docs/api.md)); serves the built screen at `/` (`screen.py`) |
-| `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `tools`, `create-user`, `create-payout`, `pending-workflows` |
+| `app/cli.py`, `app/worker.py` | The `money-safe` command: `migrate`, `worker`, `tools`, `create-user`, `create-payout`, `pending-workflows`, `reconcile` |
 | `migrations/` | Alembic; the first migration holds the ledger's database rules |
 | `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |
 | `app/tax.py` | PPN, DPP nilai lain and PPh 23 in whole rupiah; the generator and the checks share it |
@@ -138,7 +144,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `docs/generator.md` | How a document pack is made, case by case, and where to change it |
 | `docs/api.md` | Every endpoint, its caller and auth, and the slice that delivers it |
 | `docs/deploy.md` | Deploying on the shared server |
-| `docs/planning/` | The plan, the slices and the decisions (D1–D32) |
+| `docs/planning/` | The plan, the slices and the decisions (D1–D33) |
 
 ## Licence
 

@@ -410,6 +410,8 @@ regulations.**
     name for `SLS_RECIPIENT`), but v3 payouts to them stayed `REQUESTED` for over 45
     minutes, and the sanctions one succeeded. Test mode also can't force a reversal, a
     name mismatch, a reply timeout, a 500, webhook disorder or the RTGS cut-off.
+    **Corrected in D33:** the four account numbers do fail with their codes. The 45-minute
+    wait was Xendit's disruption, not test mode.
 - **What test mode showed that the docs didn't:**
   - The routing type for a domestic bank is `SWIFT`, with the BIC as its value. The
     client and the fake bank had sent `SWIFT_BIC`, which isn't one of Xendit's values,
@@ -441,6 +443,62 @@ regulations.**
   their own reason instead of "unknown failure code": a retry can't clear them, and
   Xendit doesn't describe them.
 
+**D33. Nightly reconciliation (slice 7).**
+- **What it checks:** each night at 01:00 WIB the worker lists the provider's
+  transactions created in the WIB day just ended (`GET /transactions` with
+  `created[gte]` and `created[lte]`). It matches them to payout attempts on
+  `reference_id`, and writes one row per mismatch, in eleven kinds (`MismatchKind`, the
+  classes of 02, §7 this app can see). Money in is left out. A paid attempt the report
+  doesn't list is looked up by reference: it may be in the next day's report, and if the
+  provider has none it is `missing_at_provider`.
+  - Not seen here: a duplicate invoice paid under a new number (the D24 check stops it
+    before payment), and a wrong account or name (Xendit fails it with
+    `ACCOUNT_NAME_MISMATCH`, which the workflow handles).
+  - A duplicate is a second paid transaction for one payout, under its own reference or
+    another attempt's. The transaction the books record as paid is kept; the others are
+    reported, and their fees are left to the recovery case.
+- **The fee is booked from the report.** The provider's charged fee is posted per
+  attempt as Dr Beban Administrasi Bank, Dr PPN Masukan (the VAT on it), Cr Saldo
+  Provider (migration 0006 adds the accounts and the `fee` event). The books follow what
+  was actually taken, and a fee other than the tariff (`PROVIDER_PAYOUT_FEE`,
+  `PROVIDER_FEE_VAT_PERCENT`) is reported as `fee_difference`. The fee is booked even on
+  a mismatched attempt, since the money has left.
+  - Rejected: booking the fee in the payout workflow at settle time. `GET
+    /v3/payouts/{id}` carries no fee, so it would take another call per payout. The fee
+    may also be charged after the payout settles (test mode showed `PENDING` first).
+- **The balance check** stores two totals per run: what the provider took out of our
+  balance for the day's money-out (a paid payout's `net_amount`; only the fee for a
+  reversed one), and the Saldo Provider movement in the books for the same attempts.
+  - Rejected: comparing the provider's absolute balance (`GET /balance`) with the
+    ledger. The books don't record top-ups, so they hold no opening balance to start
+    from.
+- **Runs:** a DBOS schedule in the worker (`DBOS.apply_schedules`, `Asia/Jakarta`, with
+  automatic backfill), so each night runs once, and a worker that was down catches up.
+  `money-safe reconcile --day` runs the same check by hand. Each run is a new row, and
+  re-running a day books no fee twice.
+  - Rejected: a cron line on the server calling the CLI. It's one more thing outside the
+    app to deploy, with no record of missed nights. DBOS is already here (D6).
+- **What test mode showed (2026-12-27 and 28):**
+  - a settled payout is type `DISBURSEMENT`, with `fee.xendit_fee` 2500,
+    `fee.value_added_tax` 275 and `fee.status` `COMPLETED`, and `net_amount` 27775 for
+    Rp25.000 (open question 2, for test mode);
+  - a failed payout is charged nothing, and its `net_amount` is its amount;
+  - the list returns at most 50 a page ("must be <= 50"), newest first, with a `next`
+    link carrying `after_id` and the filters, and it takes millisecond times in its
+    filters;
+  - the magic failure accounts work. During the 2026-12-27 disruption they ended about
+    three hours later, at the same minute the stuck BCA payouts settled, each with its
+    code. On 2026-12-28, 123456 failed with TEMPORARY_TRANSFER_ERROR in 5 minutes. The
+    failure tests D32 dropped are back in the test-mode suites, without the sanctions
+    case (its holder name still succeeds).
+- **Not verified:** what a reversed transaction looks like (test mode can't reverse), so
+  the fake bank keeps the transaction, marks it `REVERSED` and leaves the fee charged, as
+  the fees page says. Also whether live Xendit sends the daily processing-fee lump the
+  docs describe. If it does, it shows up as `not_in_books`.
+- **Webhooks lost:** the fake bank gains a `lost` delivery, so a reversal only the report
+  shows can be seeded. The run is the backstop for the webhook path (06's design outline:
+  "reconcile everything").
+
 ## Reuse map
 
 | Part | Reused from | How | Version |
@@ -458,8 +516,9 @@ regulations.**
 
 1. **Xendit v3 domestic routing:** settled in test mode (D32): `routing_type_1` `SWIFT`
    with the bank's BIC.
-2. **Xendit fee:** the per-payout fee in Indonesia. The pricing page didn't load; Rp2.500 is
-   from a marketing page.
+2. **Xendit fee:** test mode charges Rp2.500 plus Rp275 VAT per settled payout (D33). Live
+   pricing is unconfirmed: the pricing page didn't load, and Rp2.500 there is from a
+   marketing page.
 3. **Real Coretax faktur PDF layout:** no public copy was readable. A redacted real one would
    settle the template, and show whether its QR code still returns the fields, as the old
    e-Faktur QR did (ladder step 2).

@@ -56,6 +56,12 @@ git pull && docker compose up -d --build
 mid-flight carries on after the update: the new worker resumes it, because the workflow
 version (`WORKFLOW_VERSION`, 1 by default) is pinned rather than a hash of the code.
 
+The worker also runs the nightly reconciliation at 01:00 WIB (D33), on a DBOS schedule it
+sets each time it starts. A night it was down for runs when it starts again. Re-check a
+day, or look at its result, with
+`docker compose exec worker money-safe reconcile --day 2026-12-27`; re-running a day books
+nothing twice. On the public demo, the nightly reset also clears the night's run.
+
 ### When the workflows' steps change: drain, then bump
 
 DBOS resumes a started workflow only on a worker of the same version, and replays its
