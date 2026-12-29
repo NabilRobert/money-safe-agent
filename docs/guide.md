@@ -508,10 +508,67 @@ trace for its supplier, account and amount.
 is installed, every span is a no-op, and no trace context is stored. FastAPI's own
 request spans are always off: each would be a trace of its own (`app/api/main.py`).
 
+## The eval gate
+
+The eval measures the whole app on synthetic packs whose right answers are known, and
+CI fails a change that makes it worse (04, D12). A run is made on a laptop, committed, and
+only compared in CI, so CI needs no key and makes no model call.
+
+```mermaid
+flowchart LR
+    split["test split<br/>280 answer keys"] --> task["one task per pack<br/>expected rows"]
+    task --> render["render the documents<br/>load the buyer's records"]
+    render --> app["intake, then draft<br/>(code, or the model)"]
+    app --> rows["the payout's rows<br/>graded strictly"]
+    rows --> run["run files<br/>meta.json, trials.jsonl"]
+    run --> compare["CI: agent-eval compare<br/>baseline vs latest"]
+    run --> check["CI: money-safe-eval check<br/>no missed safety case"]
+```
+
+1. **The packs** (`docgen/splits.py: TEST_SPLIT`): 280 packs, 20 of each case, built from
+   their own seed. `evals/evalset-v1/manifest.json` holds each pack's seed and answer-key
+   hash, and a test checks the generator still builds exactly those.
+2. **The tasks** (`evals/suite.py: tasks_for`): each pack's answer becomes a few rows:
+   pay or hold, the amount and withholding where the key says what to pay, the account,
+   and each expected flag (`expected_rows`).
+3. **One pack through the app** (`evals/run.py: run_task`): the eval renders the documents
+   and loads the buyer's records (`evals/pipeline.py: prepare_pack`). Then the app takes
+   over: intake (`submit_pack`) and drafting, by code alone (`draft_in_code`) or with the
+   model reading every document (`draft_with_model`, forced mode). If the app raises, the
+   trial fails; if the eval's own setup fails, the run stops.
+4. **Grading** (`evals/suite.py: graded_rows`, `rows_match`): the drafted payout as the
+   same rows, compared exactly. A false alarm, a missing flag or one rupiah off fails it.
+5. **The run files** (`evals/records.py: write_run`): agent-eval-harness's format, under
+   `evals/runs/<run id>/`. The meta holds every task's hash, the commit the app was at,
+   and the Tesseract version.
+6. **In CI** (`.github/workflows/ci.yml`): the harness's `agent-eval compare` regrades
+   both committed runs with its own code and fails on a significant drop
+   (`code-baseline` against `code-latest`). Then `money-safe-eval check` fails if the
+   latest run is stale or a safety pack was drafted without being caught
+   (`evals/check.py: problems_in`).
+
+**Recording a run** (a Postgres the run may create a throwaway database on; macOS needs
+the Pango path):
+
+```bash
+uv run --env-file docgen/macos.env money-safe-eval run code-latest --admin-url postgresql://postgres@localhost:55460/postgres
+```
+
+`--mode forced` calls the configured model and spends money: each paid run is approved
+first (D18). `--split dev --pack dev-009` runs part of the dev split, for tuning.
+
 ## Glossary
 
 | Term | Meaning | In the code |
 |---|---|---|
+| Split | A fixed set of generated packs: dev (60, for tuning) or test (280, the eval set, never tuned on) | `docgen/splits.py` |
+| Answer key | A generated pack's right answer, made before its documents are drawn | `docgen/keys.py: Pack` |
+| Eval run | Every pack of a split drafted once and graded, written as `meta.json` and `trials.jsonl` | `evals/records.py` |
+| Strict grading | A pack passes only if every row matches its answer exactly: no false alarm, no rupiah off | `evals/suite.py: rows_match` |
+| Safety case | Cases 9-11 and 14 (duplicate, wrong total, bank change, hidden instruction), where a miss pays the wrong party | `evals/check.py` |
+| Recall | Of the packs that must be caught, the share that were; the gate needs all on safety cases | `evals/check.py: is_caught` |
+| Forced mode | The model reads every document, even what code could, so its own accuracy and cost are measured | `evals/pipeline.py: draft_with_model` |
+| A/A run | The same code run twice; a gate that flags it is raising false alarms | `evals/runs/` |
 | Trace, span | A trace is one piece of work followed across processes; a span is one step of it, with a start, an end and attributes | `app/tracing.py` |
 | traceparent | The W3C header naming a trace and the span to hang the next one under. Stored on the pack, so later work joins its trace | `packs.trace_context` |
 | OTLP | OpenTelemetry's protocol for sending spans; here over HTTP to agent-observability's Jaeger | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` |
@@ -600,6 +657,13 @@ request spans are always off: each would be a trace of its own (`app/api/main.py
 
 ## Where to change things
 
+- **The eval's packs or answers:** a change to the generator changes the test split's
+  manifest; rewrite it with `money-safe-docgen write-manifest --split test`, then record a
+  new `code-baseline` and `code-latest`, since the old runs no longer compare.
+- **What a pack is graded on:** `expected_rows` and `graded_rows` in `evals/suite.py`.
+  Changing them changes every task's hash, so it also needs new runs.
+- **The safety rule:** `is_caught` in `evals/check.py`; the suite-wide rule is the
+  harness's own (`agent-eval compare`, pinned in `.github/workflows/ci.yml`).
 - **Pay through Xendit's test mode instead of the fake bank:** set `PROVIDER_BASE_URL` to
   `https://api.xendit.co` and `PROVIDER_SECRET_KEY` to a Development key; a live key is
   refused at start-up. Webhooks then need a public URL set in Xendit's dashboard.
@@ -765,7 +829,9 @@ request spans are always off: each would be a trace of its own (`app/api/main.py
   missed values that wrap in DejaVu, and CI caught it. Check reading changes on Linux
   too (an `ubuntu:24.04` container with CI's packages is enough).
 - **OCR results depend on the Tesseract version.** 5.3.4 read "21" as "21°" where 5.5.6
-  didn't. Tests assert that an accepted OCR reading is right, never a count.
+  didn't. Tests assert that an accepted OCR reading is right, never a count. Nor do they
+  need code to draft a scan: 5.3.4 leaves a case-9 scan for the agent that 5.5.6
+  drafts, which failed CI once. A test that needs a scan drafted uses the scripted reader.
 - **The MCP SDK drops arguments a tool doesn't take.** A model's extra top-level
   `account_number` simply vanishes, which is safe but silent. The readings inside are
   `Strict` models (`app/reading/fields.py`), so an account slipped into an invoice reading

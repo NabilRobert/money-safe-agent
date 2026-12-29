@@ -33,18 +33,26 @@ SUPPLY_KINDS: dict[str, SupplyKind] = {"goods": "goods", "service": "service"}
 
 
 def find_supplier(session: Session, invoice: InvoiceFields, invoice_text: str) -> Supplier | None:
-    """The supplier by an NPWP the invoice prints, else by its name printed in the text.
+    """The supplier by an NPWP the invoice prints, else a supplier with no NPWP, by the
+    name printed in the text.
 
     The buyer's own NPWP is printed too; it matches no supplier, so it is skipped.
+
+    The name is looked for among every supplier, not only those without an NPWP. When OCR
+    misses a company's NPWP, a sole trader's shorter name can still sit inside the
+    company's ("Jaya Teknik" in "PT Abadi Jaya Teknik"); matching it would pay the trader.
+    So a supplier with an NPWP is found only by that NPWP: if the text names one, or names
+    more than one supplier, nobody is guessed and a person reads the pack.
     """
     if invoice.npwps:
         by_npwp = session.scalars(select(Supplier).where(Supplier.npwp.in_(invoice.npwps))).first()
         if by_npwp is not None:
             return by_npwp
-    without_npwp = session.scalars(select(Supplier).where(Supplier.npwp.is_(None))).all()
-    named = [supplier for supplier in without_npwp if supplier.name in invoice_text]
-    if len(named) != 1:
-        return None  # No supplier named, or more than one: don't guess.
+    named = [
+        supplier for supplier in session.scalars(select(Supplier)) if supplier.name in invoice_text
+    ]
+    if len(named) != 1 or named[0].npwp is not None:
+        return None
     return named[0]
 
 

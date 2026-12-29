@@ -11,7 +11,16 @@ from docgen.build import Generator
 from docgen.cases import CASES
 from docgen.keys import Pack
 from docgen.rules import DELIBERATE_BREAKS, broken_rules
-from docgen.splits import DEV_MANIFEST, Manifest, build_dev_split, manifest_for
+from docgen.splits import (
+    DEV_MANIFEST,
+    DEV_SPLIT,
+    TEST_SPLIT,
+    Manifest,
+    Split,
+    build_dev_split,
+    build_split,
+    manifest_for,
+)
 
 SEEDS_PER_CASE = 25
 
@@ -147,3 +156,29 @@ def test_dev_split_has_60_packs_with_an_extra_pack_for_each_safety_case() -> Non
 def test_committed_dev_manifest_matches_what_the_generator_builds() -> None:
     committed = Manifest.model_validate_json(DEV_MANIFEST.read_text())
     assert manifest_for(build_dev_split()) == committed
+
+
+def test_test_split_has_20_packs_of_each_case() -> None:
+    counts = Counter(TEST_SPLIT.cases)
+    assert sorted(counts) == list(range(1, 15))
+    assert set(counts.values()) == {20}
+
+
+def test_committed_test_manifest_matches_what_the_generator_builds() -> None:
+    committed = Manifest.model_validate_json(TEST_SPLIT.manifest.read_text())
+    assert manifest_for(build_split(TEST_SPLIT), TEST_SPLIT) == committed
+
+
+def test_no_seed_builds_a_pack_in_both_splits() -> None:
+    dev_seeds = {DEV_SPLIT.seed + n for n in range(1, len(DEV_SPLIT.cases) + 1)}
+    test_seeds = {TEST_SPLIT.seed + n for n in range(1, len(TEST_SPLIT.cases) + 1)}
+    assert not dev_seeds & test_seeds
+
+
+@pytest.mark.parametrize("split", [DEV_SPLIT, TEST_SPLIT], ids=["dev", "test"])
+def test_each_pack_of_a_split_has_a_supplier_of_its_own(split: Split) -> None:
+    """One run commits every pack into one database: a shared NPWP would let one pack's
+    payment history flag another as a duplicate."""
+    keys = build_split(split)
+    npwps = [key.supplier.npwp for key in keys if key.supplier.npwp is not None]
+    assert len(npwps) == len(set(npwps))

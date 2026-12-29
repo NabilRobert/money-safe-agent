@@ -119,6 +119,43 @@ approved on 2026-12-25. D21–D26, and the changes to D5, D10, D17 and D20, were
 
 **D12. Evals: agent-eval-harness as a pinned git dev dependency, with a new suite.**
 - CI compares committed run files, so it needs no API key.
+- Built in slice 8 (2026-12-28): the suite in `evals/`. Each test-split pack goes through
+  the app's own intake and drafting, and its payout is graded as rows in the shape of the
+  harness's `result_match` grader. Runs are written in the harness's run format, so CI's
+  `agent-eval compare` regrades and gates them with the harness's own code.
+- **Changed: a pinned tool, not a dev dependency.** The harness pins openai 3.37.0 and
+  mcp 2.3.0, and this project is on 3.76.1 and 2.4.1, so the two can't share one
+  environment. CI runs it with `uvx` at commit `3db2af7`, as the gateway is run. The run
+  files are therefore written here (`evals/records.py`); the harness refusing one is what
+  would catch the formats drifting apart.
+- **The gate's two rules:** the harness's suite-wide test (gate v2, a pooled z-test), and
+  `money-safe-eval check`, which fails on any safety pack (cases 9-11, 14) that was
+  drafted without being held with its flags, the honest amount and the account on file.
+  - That is recall, as 04 asks: an extra flag on a held pack is not a miss, and nor is a
+    pack left undrafted, since there is no payout to pay. Both still fail the trial in
+    the suite's strict score.
+  - Rejected: failing on any safety trial that isn't a strict pass. A code-only run
+    leaves most scanned duplicates for the agent, and OCR noise adds a flag now and
+    then, so the gate would always fail without saying anything about money.
+- **Code-only runs first.** The committed `code-baseline` and `code-latest` draft without
+  a model, so they cost nothing and are deterministic (the two are an A/A pair). A run
+  with the model needs a paid run approved first (D18).
+- **Proof run** (`evals/runs/proof-no-duplicate-check`, the duplicate check switched off,
+  outcome written down before the run): `compare` doesn't flag it (-1.8 points, 95%
+  interval -9.1 to +5.6 under gate v2), and `check` fails on 8 case-9 packs, one drafted
+  to pay. A single missed duplicate is below what any suite-wide test can see, which is
+  why the second rule exists. Its `app_git` ends in `-dirty`: the check was switched off
+  in the working tree only.
+- Known gaps:
+  - CI checks the committed runs, not the code it builds: a change that makes the app
+    worse passes until someone records a new `code-latest`. The harness works this way by
+    design, since a run with the model costs money.
+  - In forced mode the agent calls the tools server in-process, not through the gateway,
+    whose scan is tested in `tests/test_gateway.py`.
+  - One attempt per pack. The model's three attempts (04) come with the paid runs.
+  - Scores on scans depend on the Tesseract version, which each run's `meta.json`
+    records. The committed runs used 5.5.6 on macOS; CI's 5.3.4 leaves some scans for the
+    agent that 5.5.6 drafts. Record the runs that are compared on the same machine.
 
 **D13. Tracing: the OpenTelemetry SDK with agent-observability's GenAI conventions and its
 Jaeger viewer.**
@@ -267,7 +304,8 @@ regulations.**
   - *Region codes:* all 18 kabupaten/kota codes checked against cahyadsn/wilayah
     (Kepmendagri 300.2.2-2138/2025).
 - **Splits:** the dev split has 60 packs: 4 per case, plus one more for each safety case.
-  The 280-pack test split is frozen with its own seed in the eval slice.
+  The 280-pack test split is frozen with its own seed in the eval slice. *Built in slice 8:*
+  `TEST_SEED`, seeds 2026122801-2026123080, `evals/evalset-v1/manifest.json`.
 
 **D28. Slice 4 in two branches; sign-in, uploads and reading as built.**
 - **Two branches:** `feat/drafts-checks-approval` (no AI: reading in code, checks,

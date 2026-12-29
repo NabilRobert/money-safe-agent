@@ -22,8 +22,9 @@ worker killed mid-payout (`ops/crash-demo.sh`). The public demo lists two ordina
 accounts on its sign-in page and resets every night from a snapshot (`ops/demo/`). The
 same client and workflow also pay through Xendit's real test mode (D32). Every night the
 worker checks the ledger against the provider's transaction report for the WIB day just
-ended, books each fee, and records every mismatch (D33). No model
-has been called yet: the tests use a scripted stand-in, and each paid run is approved first.
+ended, books each fee, and records every mismatch (D33). Every change is gated on 280
+synthetic packs with known answers (below). No model has been called yet: the tests use a
+scripted stand-in, and each paid run is approved first.
 Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
 All data is synthetic, and money moves only in a fake bank or Xendit test mode.
@@ -39,6 +40,36 @@ statuses, tokens and costs, never names, accounts or amounts
 agent spans, in agent-observability's Jaeger viewer:
 
 ![One payout's trace in Jaeger, from receive pack to the webhook's provider event](docs/img/payout-trace.png)
+
+## The eval gate
+
+Every change is gated on 280 synthetic test packs, 20 for each of the 14 cases in
+[04](docs/planning/04-data-and-evals.md), each with a known right answer. Each pack goes
+through the app's own intake and drafting, and is graded strictly on what the payout
+says: pay or hold, the amount to the rupiah, the withholding, the account and every
+flag. CI compares the committed runs with
+[agent-eval-harness](https://github.com/NabilRobert/agent-eval-harness) and fails on a
+significant drop, or on any safety pack drafted without being caught
+([guide](docs/guide.md#the-eval-gate)).
+
+Code alone, no model (`evals/runs/code-latest`): **207 of 280 right, and no pack paid
+wrongly.** Every wrong answer is a pack held for a person or left for the agent:
+
+| Case | Right | Held, but wrong flags | Left for the agent |
+|---|---|---|---|
+| 1-2, 6-8, 10-14 (text PDFs) | 200/200 | 0 | 0 |
+| 3 Scan | 2/20 | 5 | 13 |
+| 4 Phone photo | 0/20 | 1 | 19 |
+| 5 Handwritten nota | 0/20 | 0 | 20 |
+| 9 Duplicate (always a scan) | 5/20 | 3 | 12 |
+
+The holds come from OCR noise read as a second account or a missing receipt. Code
+drafts 216 packs (77%) with no model call. The model's share comes with the first paid
+run.
+
+With the duplicate check switched off (`evals/runs/proof-no-duplicate-check`), the
+suite-wide comparison sees only -1.8 points and passes, and the safety rule fails the
+build on 8 duplicates, one of them drafted to pay (D12).
 
 ## Run it
 
@@ -123,8 +154,9 @@ The approval screen has its own checks (types, lint, format, tests, build), with
 cd web && npm ci && npm run check
 ```
 
-CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) and
-`alembic check` ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict),
+`alembic check` and the eval gate on the committed runs
+([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 ## Layout
 
@@ -150,7 +182,9 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict) a
 | `fakebank/` | A stand-in provider speaking Xendit v3 shapes, with failure modes chosen per account |
 | `app/tax.py` | PPN, DPP nilai lain and PPh 23 in whole rupiah; the generator and the checks share it |
 | `docgen/` | The synthetic document generator: answer keys (`cases.py`, `build.py`), rule checks (`rules.py`), rendering (`render.py`, `noise.py`, `templates/`), loading a pack into the app (`seed.py`), the public demo's seed (`demo.py`), the `money-safe-docgen` command |
-| `evals/devset-v1/` | The dev split's manifest: pack ids, cases, seeds and answer-key hashes |
+| `evals/` | The eval suite and its CI gate: each pack's answer as rows (`suite.py`), one pack through the app (`pipeline.py`, `run.py`) in a throwaway database (`database.py`), runs in agent-eval-harness's format (`records.py`), the safety rule (`check.py`), the `money-safe-eval` command (`cli.py`) |
+| `evals/devset-v1/`, `evals/evalset-v1/` | The dev and test splits' manifests: pack ids, cases, seeds and answer-key hashes |
+| `evals/runs/` | The committed eval runs CI compares ([guide](docs/guide.md#the-eval-gate)) |
 | `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2, pytesseract, PyYAML) |
 | `ops/` | `crash-demo.sh` (kill the worker mid-payout), the demo's snapshot and nightly reset (`demo/`), the reverse-proxy example, and the gateway's config (`gateway/`) |
 | `tests/` | pytest and Hypothesis, against a throwaway Postgres |

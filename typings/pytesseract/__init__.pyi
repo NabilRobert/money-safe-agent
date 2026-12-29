@@ -1,4 +1,6 @@
-# Typed stub for the one pytesseract call the OCR step makes; the package ships no types.
+# Typed stub for the pytesseract calls this project makes; the package ships no types.
+from packaging.version import Version
 from PIL import Image
 
 def image_to_string(image: Image.Image, lang: str | None = ..., config: str = ...) -> str: ...
+def get_tesseract_version() -> Version: ...
