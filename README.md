@@ -27,7 +27,10 @@ synthetic packs with known answers (below). No model has been called yet: the te
 scripted stand-in, and each paid run is approved first.
 Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
-All data is synthetic, and money moves only in a fake bank or Xendit test mode.
+All data is synthetic, and money moves only in a fake bank or Xendit test mode
+([privacy note](docs/privacy.md)). When a payout goes wrong, the
+[runbook](docs/runbook.md) says what to check; [docs/incidents/](docs/incidents/) holds
+what actually broke while building.
 
 ## One payout, one trace
 
@@ -192,6 +195,9 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict),
 | `docs/generator.md` | How a document pack is made, case by case, and where to change it |
 | `docs/api.md` | Every endpoint, its caller and auth, and the slice that delivers it |
 | `docs/deploy.md` | Deploying on the shared server |
+| `docs/runbook.md` | What to check and do when a payout gets stuck, a night's reconciliation differs, or the provider is down |
+| `docs/privacy.md` | What data the app keeps, what the model sees, and what would change for real data |
+| `docs/incidents/` | Blameless write-ups of what broke while building |
 | `docs/planning/` | The plan, the slices and the decisions (D1–D33) |
 
 ## Licence
