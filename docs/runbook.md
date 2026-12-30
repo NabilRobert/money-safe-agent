@@ -50,10 +50,25 @@ status that the books don't.
 - If the provider shows a final status the payout hasn't caught up with, wait for the
   next poll. Applying the news twice is harmless: the state machine
   (`app/payouts/states.py`) ignores a move it has already made.
-- **Not built:** leaving `manual_review`. The state machine allows a person to move the
-  payout to `succeeded`, `failed` or a new attempt, but no endpoint or command does it
-  yet. Until then a payout in `manual_review` stays there, with its money reserved in
-  Kliring Payout.
+- A payout in `manual_review` waits for a person, with its money reserved in Kliring
+  Payout. `review_reason` on `GET /v1/payouts/{id}` says why it stopped. Look the open
+  attempt up at the provider by its `reference_id`, then record what you found (D35):
+
+  ```
+  POST /v1/payouts/{id}/reviews
+  {"verdict": "succeeded" | "failed" | "retry", "reason": "what the provider showed"}
+  ```
+
+  - `succeeded`: the provider paid it. The reservation is settled.
+  - `failed`: it wasn't paid and shouldn't be sent again. The reservation is released;
+    the supplier is still owed.
+  - `retry`: it wasn't paid and should go again. The reservation is released and a new
+    attempt is sent with a new reference. **Only after confirming at the provider that
+    the open attempt wasn't paid**: if it was, this pays twice, and the nightly run will
+    show it as `duplicate_payout`.
+
+  Only an approver may review, and never the payout's drafter. It is API only; the
+  approval screen doesn't show it yet.
 
 ## 2. A reconciliation mismatch
 
@@ -129,19 +144,23 @@ limits the agent to 60 calls a minute and 2,000 a day.
 **How you notice.** Provider calls fail with timeouts, 5xx or `429 Too Many Requests`,
 and status.xendit.co shows an incident.
 
-**What happens on its own.** Each provider call is retried 5, 15 and 45 seconds apart,
-about a minute in all (`PROVIDER_CALL_ATTEMPTS`, `app/payouts/workflow.py`). A retry is
-safe: the workflow looks the reference up before sending, and sends with the same
-idempotency key. Nothing is ever retried with a new key.
+**What happens on its own** (D34). Each payout's workflow waits the outage out: it asks
+again after 10 seconds, then doubling up to every 15 minutes, for up to 4 days
+(`PAYOUT_MAX_WAIT_SECONDS`). The waits are kept in Postgres by DBOS. Asking again is safe:
+the workflow looks the reference up before sending, and sends with the same idempotency
+key. Nothing is ever retried with a new key. When the provider is back, each payout
+carries on by itself.
+
+A payout still unsent after the budget, or one the provider refuses outright (a 4xx
+other than 429), goes to `manual_review` with a reason starting "sending failed" or
+"checking failed". Section 1 says how to take it out.
 
 **What to do.**
 - Stop approving payouts until the provider recovers; drafted payouts wait.
-- **Not built:** bringing back a payout whose workflow ran out of retries. Past that minute
-  the step fails and the payout's workflow ends in DBOS's `ERROR` status, with the payout
-  left `approved`, `submitted` or `in_flight`. DBOS's own `dbos workflow resume` skips
-  errored workflows, and nothing else restarts it. List them with
-  `dbos workflow list --status ERROR` (in the worker, with `-s` and the database URL). A
-  command to restart one from its last step is a follow-up.
+- An error that isn't the provider's (a bug, the database down mid-step) can still end a
+  workflow in DBOS's `ERROR` status. List them with `dbos workflow list --status ERROR`
+  (in the worker, with `-s` and the database URL), and fix the cause before anything
+  else.
 
 ## 6. Restoring from a backup
 

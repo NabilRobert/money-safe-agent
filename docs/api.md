@@ -52,7 +52,7 @@ a client set `succeeded` directly.
 | `GET /v1/payouts/{id}/approvals` | The decision history: approvals and rejections | **4** |
 | `POST /v1/payouts/{id}/rejections` | `{"reason": …}`, required. An approver rejects a drafted payout; anyone in finance a flagged one | **4** |
 | `POST /v1/payouts/{id}/attempts` | A new attempt after a failure that needs a person; approver only (D22). Slice 2 retries TEMPORARY_TRANSFER_ERROR and INSUFFICIENT_BALANCE on its own | with the review screens (D28) |
-| `POST /v1/payouts/{id}/reviews` | A person's verdict from `manual_review`: succeeded, failed or retry, with the reason. Slice 2 builds the state and its moves (`app/payouts/states.py`), not the route | with the review screens (D28) |
+| `POST /v1/payouts/{id}/reviews` | `{"verdict": "succeeded" \| "failed" \| "retry", "reason": …}`, reason required: a person's verdict on the open attempt of a payout in `manual_review` (D35). Settles the reservation (succeeded) or releases it (failed, retry); retry also sends a new attempt. 403 if the caller isn't an approver or drafted it; 409 if the payout isn't in `manual_review`. Takes `Idempotency-Key`. API only | **8** |
 
 A payout can still be entered by hand, already approved, with `money-safe
 create-payout`.
@@ -140,6 +140,8 @@ workflow if it is still waiting:
 - REVERSED after SUCCEEDED posts the reversal entry, even days later;
 - an unknown status or failure code sends the payout to `manual_review`, never to
   success;
+- while the provider is down, the check is asked again on the payout's back-off (D34);
+  past the wait budget the event is left to the nightly reconciliation;
 - an event for a reference we never sent stays stored for reconciliation (slice 7).
 
 Event names are stored as sent, so a new one Xendit adds is kept, not refused.
@@ -153,6 +155,7 @@ Event names are stored as sent, so a new one Xendit adds is kept, not refused.
 | `GET /transactions?reference_id=` | The lookup that runs before any send or retry | **1** |
 | Webhook to `FAKEBANK_CALLBACK_URL` | One event per status change Xendit notifies (succeeded, failed, reversed, rejected, pending compliance), delivered as the scenario says | **1**, 2 |
 | `PUT /control/accounts/{account_number}` | Scenario control, internal only: how payouts to this account behave. 204 | **2** |
+| `PUT /control/outage` | `{"seconds": n}`, internal only: answer 503 to every API request for that long, as a provider outage does; 0 ends one. 204 | **8** |
 
 ### Scenario control (internal only)
 
