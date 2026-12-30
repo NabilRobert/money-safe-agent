@@ -60,6 +60,12 @@ def workflow_id_for(payout_id: UUID) -> str:
     return f"payout-{payout_id}"
 
 
+def review_workflow_id(payout_id: UUID, review_id: int) -> str:
+    """The workflow a retry verdict queues (D35). The payout's own id is taken by the
+    workflow that ended in manual_review, and one per review runs each retry once."""
+    return f"payout-{payout_id}-review-{review_id}"
+
+
 def build_payout_request(
     payout: Payout, reference_id: str, traceparent: str | None
 ) -> CreatePayoutRequest:

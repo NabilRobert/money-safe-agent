@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ledger.service import EntryView, list_entries
-from app.payouts.tables import Payout, PayoutAttempt, PayoutDecision, PayoutFlag
+from app.payouts.tables import Payout, PayoutAttempt, PayoutDecision, PayoutFlag, ReviewVerdict
 
 QUEUE_LIMIT: Final = 200  # A day's packs at the volumes in 01; older ones by status filter.
 
@@ -37,6 +37,17 @@ class DecisionView(BaseModel):
     decided_by: str
     reason: str | None  # Always set for a rejection; optional for an approval.
     draft_version: int
+    decided_at: datetime
+
+
+class ReviewView(BaseModel):
+    """A verdict that took the payout out of manual_review (D35)."""
+
+    id: int
+    attempt_number: int  # The attempt the verdict closed.
+    verdict: ReviewVerdict
+    reason: str
+    decided_by: str
     decided_at: datetime
 
 

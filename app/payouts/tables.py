@@ -171,3 +171,30 @@ class PayoutDecision(Base):
     # None when the client sent no Idempotency-Key header.
     idempotency_key: Mapped[str | None] = mapped_column(Text, unique=True)
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# A person's verdict on a payout in manual_review (D35), after checking it at the
+# provider: the open attempt succeeded, failed, or failed and should be sent again.
+ReviewVerdict = Literal["succeeded", "failed", "retry"]
+
+
+class PayoutReview(Base):
+    """A person's verdict that took a payout out of manual_review, with who and why. One
+    per manual_review visit: a payout reviewed, retried and stuck again gets a second."""
+
+    __tablename__ = "payout_reviews"
+    __table_args__ = (
+        CheckConstraint("verdict IN ('succeeded', 'failed', 'retry')", name="known_verdict"),
+        CheckConstraint("length(reason) > 0", name="has_reason"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    payout_id: Mapped[UUID] = mapped_column(ForeignKey("payouts.id"), index=True)
+    # The attempt that was open in manual_review, which the verdict closes.
+    attempt_number: Mapped[int] = mapped_column(Integer)
+    verdict: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    decided_by: Mapped[str] = mapped_column(ForeignKey("users.username"))
+    # None when the client sent no Idempotency-Key header.
+    idempotency_key: Mapped[str | None] = mapped_column(Text, unique=True)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
