@@ -7,6 +7,7 @@ All data is made up: "CONTOH" (example) names and account numbers no bank issues
 import time
 import uuid
 from collections.abc import Mapping, Sequence
+from typing import Final
 from uuid import UUID
 
 import httpx
@@ -115,6 +116,13 @@ def wait_for_status(session: Session, payout_id: UUID, wanted: str, seconds: flo
     return status
 
 
+def set_outage(fakebank_url: str, seconds: float) -> None:
+    """Have the fake bank answer 503 to every API request for this long (fakebank/outage.py).
+    0 ends an outage early."""
+    response = httpx.put(f"{fakebank_url}/control/outage", json={"seconds": seconds})
+    response.raise_for_status()
+
+
 def account_balances(session: Session, payout_id: UUID) -> dict[str, int]:
     """Debits minus credits per account, for one payout's entries."""
     rows = session.execute(
@@ -124,6 +132,15 @@ def account_balances(session: Session, payout_id: UUID) -> dict[str, int]:
         .group_by(EntryLine.account_code)
     ).all()
     return {account: int(balance) for account, balance in rows}
+
+
+# A paid payout's balances: the debt to the supplier is cleared, the money has left our
+# balance at the provider, and nothing is left in clearing.
+PAID_BALANCES: Final = {
+    "utang_usaha": EXAMPLE_AMOUNT,
+    "kliring_payout": 0,
+    "saldo_provider": -EXAMPLE_AMOUNT,
+}
 
 
 def posted_events(session: Session, payout_id: UUID) -> list[str]:

@@ -18,7 +18,9 @@ from app.providers.xendit_schemas import CreatePayoutRequest
 # What goes wrong when the payout is created, on the first request for a reference only.
 # timeout_after_accept: accepted, but the reply comes after the client gave up.
 # server_error: a 500, with nothing accepted.
-AcceptFault = Literal["none", "timeout_after_accept", "server_error"]
+# refused: a 400, as Xendit answers a request it won't take; the workflow must not wait
+# that out (D34).
+AcceptFault = Literal["none", "timeout_after_accept", "server_error", "refused"]
 # How the webhooks for the payout's status changes are delivered. lost: never, as when
 # Xendit's six retries over a day all fail; only the reconciliation then sees the news.
 WebhookDelivery = Literal["on_time", "late", "duplicate", "out_of_order", "lost"]
