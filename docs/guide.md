@@ -441,7 +441,9 @@ sequenceDiagram
    reads the attempts sent in the period that the books show as paid. Any of those the
    report doesn't list is looked up by reference (`find_transaction`): one sent at
    23:59:59 WIB is in the next day's report, and one the provider has no record of is
-   missing.
+   missing. `attempts_of_retried_payouts` adds every attempt of any payout retried in
+   the last 30 days, so a first attempt paid on an earlier day still shows as a second
+   payment (D38).
 5. **The comparison.** `app/reconcile/matching.py: compare` boils each side down to one
    state (in flight, paid, reversed or returned) and names each disagreement; the table
    below lists them. It also lists each fee the provider charged.

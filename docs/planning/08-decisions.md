@@ -623,6 +623,16 @@ regulations.**
   picks them. Binding would take a key per run through the gateway, which isn't worth it
   while the model chooses no tool arguments.
 
+**D38. Retried payouts are looked up again each night.**
+- **The gap (found reading `matching.py`, shown by a test):** duplicates were found only
+  among one day's transactions. A reviewer's wrong "retry", with the first attempt paid
+  on an earlier day, paid the supplier twice with nothing reported. D35 said the nightly
+  run would report it.
+- **Built:** every attempt of any payout retried in the last 30 days is looked up by
+  reference and counted towards `duplicate_payout`. Retries are rare, so the calls are few.
+- **Not covered:** a second transaction under the same reference on a later day, which
+  only something outside the app could send; and an attempt paid more than 30 days late.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |

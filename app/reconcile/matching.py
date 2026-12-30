@@ -8,6 +8,7 @@ attempt is boiled down to one state:
 - the provider, from the transaction's status.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 from uuid import UUID
@@ -107,14 +108,17 @@ def compare(
     books_by_reference: dict[str, AttemptBooks],
     unreported: list[AttemptBooks],
     tariff: FeeTariff,
+    earlier_payments: Sequence[Transaction] = (),
 ) -> Comparison:
     """Compare the period's money-out transactions with the books.
 
     `books_by_reference` holds every attempt that a transaction names. `unreported` are
     attempts the books show as paid that the provider has no transaction for at all.
+    `earlier_payments` are retried payouts' transactions from outside the report: they
+    count towards a duplicate only.
     """
     findings = [missing_at_provider(books) for books in unreported]
-    extras = duplicate_extras(transactions, books_by_reference)
+    extras = duplicate_extras([*transactions, *earlier_payments], books_by_reference)
     findings.extend(
         duplicate_payout(extra, books_by_reference[extra.reference_id]) for extra in extras
     )
