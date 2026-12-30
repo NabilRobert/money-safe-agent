@@ -22,7 +22,7 @@ from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import Payout as ProviderPayout
 from app.settings import get_settings
 from tests.support import (
-    EXAMPLE_AMOUNT,
+    PAID_BALANCES,
     account_balances,
     add_approved_payout,
     posted_events,
@@ -33,12 +33,6 @@ pytestmark = pytest.mark.usefixtures("dbos_launched")
 
 SLOW_POLL_SECONDS = 60
 WAKE_DEADLINE_SECONDS = 10
-
-PAID_BALANCES = {
-    "utang_usaha": EXAMPLE_AMOUNT,
-    "kliring_payout": 0,
-    "saldo_provider": -EXAMPLE_AMOUNT,
-}
 
 
 def start_payout_workflow(payout_id: UUID) -> WorkflowHandle[str]:

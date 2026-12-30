@@ -24,9 +24,12 @@ from tests.conftest import fakebank_settings_for
 from tests.servers import serve_in_thread
 from tests.support import (
     EXAMPLE_AMOUNT,
+    PAID_BALANCES,
+    account_balances,
     add_approved_payout,
     new_account_number,
     posted_events,
+    set_outage,
     set_up_account,
     wait_for_status,
 )
@@ -40,6 +43,7 @@ MONDAY_AFTER_CUTOFF = datetime(2026, 12, 28, 15, 0, tzinfo=WIB)
 NEW_YEAR = date(2027, 1, 1)  # A Friday, and a holiday.
 WEBHOOK_WAIT_SECONDS = 10.0
 QUEUED_SETTLE_SECONDS = 1.0  # As fakebank_settings_for sets it.
+OUTAGE_SECONDS = 1.5
 Scenarios = list[dict[str, str]]
 
 
@@ -165,6 +169,52 @@ def test_temporary_error_is_retried_as_a_new_attempt(session: Session, fakebank_
     payout_id, status = pay(session, fakebank_url, [failing, {}])
     assert status == "succeeded"
     assert posted_events(session, payout_id) == ["reserved", "released", "reserved", "settled"]
+
+
+def test_an_outage_past_the_step_retries_is_waited_out_and_paid_once(
+    session: Session, fakebank_url: str
+) -> None:
+    """The provider answers 503 to everything for 1.5 seconds, a dozen polling intervals in
+    the tests: once DBOS's step retries would have run out and errored the workflow."""
+    set_outage(fakebank_url, OUTAGE_SECONDS)
+    try:
+        payout_id, status = pay(session, fakebank_url, [{}])
+    finally:
+        set_outage(fakebank_url, 0)
+    assert status == "succeeded"
+    assert payouts_at_bank(fakebank_url, f"{payout_id}-1") == 1
+    assert posted_events(session, payout_id) == PAID
+    assert account_balances(session, payout_id) == PAID_BALANCES
+
+
+def test_an_outage_past_the_wait_budget_goes_to_manual_review_unsent(
+    session: Session, fakebank_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PAYOUT_MAX_WAIT_SECONDS", "0.5")
+    get_settings.cache_clear()
+    set_outage(fakebank_url, OUTAGE_SECONDS)
+    try:
+        payout_id, status = pay(session, fakebank_url, [{}])
+    finally:
+        set_outage(fakebank_url, 0)
+        monkeypatch.undo()
+        get_settings.cache_clear()
+    assert status == "manual_review"
+    reason = session.get_one(Payout, payout_id).review_reason
+    assert reason == "sending failed: the provider answered HTTP 503"
+    assert payouts_at_bank(fakebank_url, f"{payout_id}-1") == 0
+    assert posted_events(session, payout_id) == ["reserved"]
+
+
+def test_a_refused_send_goes_to_manual_review_without_waiting(
+    session: Session, fakebank_url: str
+) -> None:
+    payout_id, status = pay(session, fakebank_url, [{"accept_fault": "refused"}])
+    assert status == "manual_review"
+    reason = session.get_one(Payout, payout_id).review_reason
+    assert reason == "sending failed: the provider answered HTTP 400"
+    assert payouts_at_bank(fakebank_url, f"{payout_id}-1") == 0
+    assert posted_events(session, payout_id) == ["reserved"]
 
 
 def test_unknown_status_goes_to_manual_review(session: Session, fakebank_url: str) -> None:

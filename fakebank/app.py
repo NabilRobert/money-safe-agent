@@ -9,8 +9,9 @@ returns the first payout, and the same key with a different body is refused with
 DUPLICATE_ERROR.
 
 What goes wrong is chosen per destination account through `PUT /control/accounts/...`
-(`scenarios.py`). That route is for tests and demos on the compose network only: the
-fake bank is never published or proxied (docs/api.md).
+(`scenarios.py`), and a whole-bank outage through `PUT /control/outage` (`outage.py`).
+Those routes are for tests and demos on the compose network only: the fake bank is never
+published or proxied (docs/api.md).
 
 State lives in memory, so restarting the fake bank forgets every payout.
 
@@ -37,6 +38,7 @@ from app.providers.xendit_schemas import (
     TransactionList,
     utc_query_time,
 )
+from fakebank.outage import add_outage
 from fakebank.scenarios import AccountSetup, ScenarioBook
 from fakebank.store import PayoutStore
 from fakebank.timeline import Timings, plan_payout, waits_for_next_business_day
@@ -47,6 +49,7 @@ DUPLICATE_KEY_MESSAGE = (
     "different request, please use another idempotency key."
 )
 SERVER_ERROR_MESSAGE = "An unexpected error occurred. Our team has been notified."
+REFUSED_MESSAGE = "Inputs are failing validation. The errors field contains details."
 # Xendit's list returns 10 by default and refuses more than 50 (D33).
 DEFAULT_PAGE_SIZE: Final = 10
 MAX_PAGE_SIZE: Final = 50
@@ -165,6 +168,8 @@ def create_app(settings: FakeBankSettings, clock: Callable[[], datetime] = utc_n
         fault = book.take_accept_fault(request.reference_id, scenario)
         if fault == "server_error":
             return error_response(500, "SERVER_ERROR", SERVER_ERROR_MESSAGE)
+        if fault == "refused":
+            return error_response(400, "API_VALIDATION_ERROR", REFUSED_MESSAGE)
         plan = plan_payout(scenario, timings_for(request, clock(), settings))
         payout = store.create(request, idempotency_key, plan)
         if payout is None:
@@ -187,6 +192,7 @@ def create_app(settings: FakeBankSettings, clock: Callable[[], datetime] = utc_n
         """Internal only: how payouts to this account behave from now on."""
         book.set_account(account_number, setup)
 
+    add_outage(fakebank)
     return fakebank
 
 

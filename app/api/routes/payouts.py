@@ -3,7 +3,8 @@ it. Each decision is a record created by POST; no route edits a status directly.
 
 An approval queues the payout workflow after it commits. A retried approval with the
 same Idempotency-Key queues it again, which is harmless: the workflow id is fixed per
-payout, so DBOS runs it once.
+payout, so DBOS runs it once. A review's retry verdict does the same under the review's
+own workflow id (D35).
 """
 
 from typing import Annotated
@@ -17,16 +18,19 @@ from app.api.problems import ProblemError
 from app.api.signed_in import CurrentUser
 from app.payouts.approvals import approve, reject, resolve_flag
 from app.payouts.dbos_client import enqueue_payout
+from app.payouts.reviews import Verdict, review
 from app.payouts.service import (
     DecisionView,
     PayoutSummary,
     PayoutView,
+    ReviewView,
     list_decisions,
     list_payouts,
     read_payout,
 )
-from app.payouts.tables import PayoutStatus
+from app.payouts.tables import PayoutStatus, ReviewVerdict
 from app.payouts.trace import trace_context_of_payout
+from app.payouts.workflow import review_workflow_id
 from app.tracing import PAYOUT_ID, span_under
 
 router = APIRouter(prefix="/v1/payouts", tags=["payouts"])
@@ -44,6 +48,11 @@ class Rejection(BaseModel):
 
 class Resolution(BaseModel):
     note: str = Field(min_length=1, max_length=2000)
+
+
+class Review(BaseModel):
+    verdict: ReviewVerdict
+    reason: str = Field(min_length=1, max_length=2000)  # What the provider showed.
 
 
 @router.get("")
@@ -111,3 +120,21 @@ def create_resolution(
     view = read_payout(session, payout_id)
     assert view is not None  # resolve_flag found it.
     return view
+
+
+@router.post("/{payout_id}/reviews", status_code=status.HTTP_201_CREATED)
+def create_review(
+    payout_id: UUID,
+    body: Review,
+    session: SessionDependency,
+    user: CurrentUser,
+    idempotency_key: IdempotencyKey = None,
+) -> ReviewView:
+    traceparent = trace_context_of_payout(session, payout_id)
+    with span_under("review payout", traceparent, attributes={PAYOUT_ID: str(payout_id)}) as span:
+        row = review(session, payout_id, user, Verdict(body.verdict, body.reason), idempotency_key)
+        session.commit()
+        span.set_attribute("money_safe.review.verdict", row.verdict)
+        if row.verdict == "retry":
+            enqueue_payout(payout_id, workflow_id=review_workflow_id(payout_id, row.id))
+    return ReviewView.model_validate(row, from_attributes=True)

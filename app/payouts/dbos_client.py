@@ -37,13 +37,16 @@ def get_dbos_client() -> DBOSClient:
     )
 
 
-def enqueue_payout(payout_id: UUID, trace: Context | None = None) -> None:
+def enqueue_payout(
+    payout_id: UUID, trace: Context | None = None, workflow_id: str | None = None
+) -> None:
     """Hand the payout to the worker through DBOS's queue in Postgres. `trace` is the
-    context its workflow's spans go under; None means the current one."""
+    context its workflow's spans go under; None means the current one. `workflow_id`
+    None means the payout's own (`workflow_id_for`); a retried review passes its own."""
     options: EnqueueOptions = {
         "queue_name": PAYOUT_QUEUE,
         "workflow_name": WORKFLOW_NAME,
-        "workflow_id": workflow_id_for(payout_id),
+        "workflow_id": workflow_id or workflow_id_for(payout_id),
         "otel_context": trace or otel_context.get_current(),
     }
     get_dbos_client().enqueue(options, str(payout_id))

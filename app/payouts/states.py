@@ -35,6 +35,8 @@ TRANSITIONS: Final[dict[tuple[PayoutStatus, PayoutStatus], Actor]] = {
     ("in_flight", "failed"): "provider",
     ("succeeded", "reversed"): "provider",
     ("failed", "approved"): "workflow",  # New attempt, if the failure code allows.
+    # The provider refused the attempt, or was down for longer than a payout may wait.
+    ("approved", "manual_review"): "provider",
     ("submitted", "manual_review"): "provider",  # Unknown status or code.
     ("in_flight", "manual_review"): "provider",
     ("manual_review", "succeeded"): "person",  # Confirmed at the provider.

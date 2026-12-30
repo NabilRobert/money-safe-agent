@@ -7,7 +7,8 @@ double-entry ledger the database itself keeps balanced, and nightly reconciliati
 **The claim it proves:** no payout is ever paid twice, lost or booked wrong, even when a
 step fails partway.
 
-Status: **slice 7 of 8 built: nightly reconciliation.** A person uploads a supplier's
+Status: **slice 8 of 8 built except the recorded demo and the first paid model run:**
+payout recovery, the runbook and the [design doc](docs/design.md). A person uploads a supplier's
 pack; code reads it (PDF text, then OCR), checks it against the buyer's PO, receipt and
 payment history, and drafts a payout to the account on file, flagged where a check fails.
 On one page, a second person sees the draft, each flag with its reason and the source
@@ -22,12 +23,17 @@ worker killed mid-payout (`ops/crash-demo.sh`). The public demo lists two ordina
 accounts on its sign-in page and resets every night from a snapshot (`ops/demo/`). The
 same client and workflow also pay through Xendit's real test mode (D32). Every night the
 worker checks the ledger against the provider's transaction report for the WIB day just
-ended, books each fee, and records every mismatch (D33). Every change is gated on 280
+ended, books each fee, and records every mismatch (D33). A provider outage is waited out for up
+to four days, and a payout that can't be settled safely waits in `manual_review` for an
+approver's verdict (D34, D35). Every change is gated on 280
 synthetic packs with known answers (below). No model has been called yet: the tests use a
 scripted stand-in, and each paid run is approved first.
 Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
-All data is synthetic, and money moves only in a fake bank or Xendit test mode.
+All data is synthetic, and money moves only in a fake bank or Xendit test mode
+([privacy note](docs/privacy.md)). When a payout goes wrong, the
+[runbook](docs/runbook.md) says what to check; [docs/incidents/](docs/incidents/) holds
+what actually broke while building.
 
 ## One payout, one trace
 
@@ -188,11 +194,15 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict),
 | `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2, pytesseract, PyYAML) |
 | `ops/` | `crash-demo.sh` (kill the worker mid-payout), the demo's snapshot and nightly reset (`demo/`), the reverse-proxy example, and the gateway's config (`gateway/`) |
 | `tests/` | pytest and Hypothesis, against a throwaway Postgres |
+| `docs/design.md` | The design: trade-offs, failure analysis, security, results, with the research cited |
 | `docs/guide.md` | How one pack becomes a paid payout through the code, a glossary, where to change things |
 | `docs/generator.md` | How a document pack is made, case by case, and where to change it |
 | `docs/api.md` | Every endpoint, its caller and auth, and the slice that delivers it |
 | `docs/deploy.md` | Deploying on the shared server |
-| `docs/planning/` | The plan, the slices and the decisions (D1–D33) |
+| `docs/runbook.md` | What to check and do when a payout gets stuck, a night's reconciliation differs, or the provider is down |
+| `docs/privacy.md` | What data the app keeps, what the model sees, and what would change for real data |
+| `docs/incidents/` | Blameless write-ups of what broke while building |
+| `docs/planning/` | The plan, the slices and the decisions (D1–D35) |
 
 ## Licence
 

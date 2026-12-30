@@ -268,7 +268,12 @@ sequenceDiagram
       with this `reference_id` (`app/providers/xendit.py: XenditClient.find_payout_id`).
       Only if not does it send `POST /v3/payouts` with the same value as the
       `idempotency-key`. Then `attempts.py: record_acceptance` stores the provider's id
-      and marks the payout `submitted`.
+      and marks the payout `submitted`. If the provider can't be reached, or answers 5xx
+      or 429, the step returns a `ProviderTrouble` instead of raising
+      (`app/payouts/provider_trouble.py: trouble_of`), and `submit_until_accepted` waits
+      in `DBOS.sleep` and asks again, on the same back-off as polling, for up to
+      `PAYOUT_MAX_WAIT_SECONDS` (D34). Any other 4xx, or an outage past that, moves the
+      payout to `manual_review`, still unsent.
    3. **Wait and apply.** `wait_for_outcome` runs `check_attempt_step` while the payout
       is `submitted` or `in_flight`. That step reads the payout at the provider, turns its
       status and failure code into an outcome (`app/payouts/outcomes.py: classify`), and
@@ -308,6 +313,27 @@ sequenceDiagram
    ledger entries. `GET /v1/ledger/entries?payout_id=` (`app/ledger/service.py: list_entries`)
    shows the entries alone.
 
+### Leaving manual review
+
+A payout in `manual_review` keeps its attempt open and its money in Kliring Payout until
+a person decides. They look the attempt up at the provider by its `reference_id`, then
+`POST /v1/payouts/{id}/reviews` with a verdict and a reason
+(`app/api/routes/payouts.py: create_review`, logic in `app/payouts/reviews.py: review`,
+D35):
+
+1. **Check who and what.** An Idempotency-Key already used returns the first review.
+   Otherwise the caller must be an approver and not the payout's drafter, and the payout,
+   locked, must be in `manual_review`.
+2. **Apply the verdict** (`apply_verdict`, table `VERDICT_MOVES`): `succeeded` closes the
+   attempt and posts `settled`; `failed` closes it and posts `released`; `retry` posts
+   `released` and moves the payout back to `approved`.
+3. **Record it** in `payout_reviews`, with who, why and which attempt.
+4. **Retry only:** after the commit, the route queues `pay_payout` under
+   `payout-<id>-review-<review id>` (`app/payouts/workflow.py: review_workflow_id`). The
+   payout's own workflow id is used up by the run that ended in `manual_review`, so a
+   new id is what lets DBOS run it; one per review keeps a repeated request from running
+   it twice. That workflow opens attempt *n* + 1 with a new reference.
+
 ### Why a step can run twice, and why that is safe
 
 DBOS saves each step's result after the step finishes. If the worker dies after a step
@@ -334,8 +360,10 @@ The fake bank produces each one on demand (`fakebank/scenarios.py`), and
 
 | Failure (02, §5 and §7) | What the app does |
 |---|---|
-| Timeout after the provider accepted | the submit step retries, finds the payout by `reference_id`, doesn't send again |
-| 500 from the provider | the submit step retries; nothing was accepted, so it sends once |
+| Timeout after the provider accepted | the submit step asks again, finds the payout by `reference_id`, doesn't send again |
+| 500 from the provider | the submit step asks again; nothing was accepted, so it sends once |
+| Provider down for minutes or hours | waited out on the polling back-off, then paid once (D34) |
+| Provider down past `PAYOUT_MAX_WAIT_SECONDS`, or refusing with a 4xx | `manual_review`, unsent or unchecked, with the reason |
 | Late webhook | polling settles the payout first; the late event finds nothing to change |
 | Duplicate webhooks | stored once per (provider payout id, status), applied once |
 | Webhooks out of order | the status is read from the provider, and backward moves are ignored |
@@ -623,7 +651,10 @@ first (D18). `--split dev --pack dev-009` runs part of the dev split, for tuning
 | State machine | The payout states and the only moves allowed between them, each with who may make it | `app/payouts/states.py: TRANSITIONS` |
 | Outcome | What one provider status (and failure code) means: waiting, in flight, succeeded, failed, reversed, manual review | `app/payouts/outcomes.py: classify` |
 | Retryable failure | A failure code Xendit says to retry later: TEMPORARY_TRANSFER_ERROR, INSUFFICIENT_BALANCE | `RETRYABLE_CODES` |
-| Manual review | The state for "a person must check this at the provider"; only a person moves a payout out of it | `send_to_manual_review` |
+| Manual review | The state for "a person must check this at the provider"; only a person moves a payout out of it, with a review | `send_to_manual_review` |
+| Review | A person's verdict on a payout in manual review: succeeded, failed or retry, with a reason (D35) | `app/payouts/reviews.py` |
+| Provider trouble | A provider call that failed: transient (no answer, 5xx, 429) is waited out; anything else goes to manual review (D34) | `app/payouts/provider_trouble.py` |
+| Wait budget | How long a payout waits for the provider, in an outage or for a final status: `PAYOUT_MAX_WAIT_SECONDS`, four days | `ProviderWaits` in `workflow.py` |
 | Reversal | The bank returns money it had credited (a dormant or wrong account); SUCCEEDED becomes REVERSED | `_reverse` in `progress.py` |
 | Backward move | News older than what is already applied, such as FAILED after SUCCEEDED; ignored | `can_move` |
 | RTGS cut-off | Bank Indonesia's RTGS takes customer transfers until 14:00 WIB at Xendit, on business days only; Xendit uses it above Rp250 juta | `fakebank/timeline.py` |
@@ -726,7 +757,12 @@ first (D18). `--split dev --pack dev-009` runs part of the dev split, for tuning
   and `FINAL_CODES` in `app/payouts/outcomes.py`. Anything not listed goes to
   `manual_review`.
 - **A workflow step:** `app/payouts/workflow.py`. Make it safe to run twice, and add a
-  test that runs it twice.
+  test that runs it twice. A step that calls the provider returns a `ProviderTrouble`
+  rather than raising (D34).
+- **Which provider errors are waited out:** `trouble_of` in
+  `app/payouts/provider_trouble.py`.
+- **What a review verdict does:** `VERDICT_MOVES` in `app/payouts/reviews.py`; a new
+  verdict also needs a migration that widens the `known_verdict` check.
 - **Polling and retries:** `PAYOUT_POLL_INTERVAL_SECONDS`,
   `PAYOUT_MAX_POLL_INTERVAL_SECONDS`, `PAYOUT_MAX_WAIT_SECONDS`, `PAYOUT_MAX_ATTEMPTS`,
   `PAYOUT_RETRY_DELAY_SECONDS` and `PROVIDER_TIMEOUT_SECONDS` in `.env`; defaults and
@@ -735,6 +771,8 @@ first (D18). `--split dev --pack dev-009` runs part of the dev split, for tuning
   fake bank both use it.
 - **How fast the fake bank settles:** `FAKEBANK_SETTLE_AFTER_SECONDS`; the other
   `FAKEBANK_*` timings and the RTGS holidays are in `fakebank/app.py: FakeBankSettings`.
+- **A provider outage in a test:** `PUT /control/outage` on the fake bank
+  (`fakebank/outage.py`; `tests/support.py: set_outage`).
 - **A new fake-bank failure mode:** a field on `Scenario` in `fakebank/scenarios.py`, its
   effect in `fakebank/timeline.py` or `fakebank/app.py`, and a test in
   `tests/test_failure_modes.py`.
@@ -764,6 +802,10 @@ first (D18). `--split dev --pack dev-009` runs part of the dev split, for tuning
 
 ## Traps found while building
 
+- **DBOS can't replay every error a step raised.** It pickles a step's error to raise it
+  again on replay, and `httpx.HTTPStatusError` doesn't unpickle (its `__init__` needs
+  `request` and `response`). So provider steps return a `ProviderTrouble` instead of
+  raising (D34). And `dbos workflow resume` skips workflows that ended in `ERROR`.
 - **Xendit v3 has no "find payout by reference" call.** The submit step looks the
   reference up through the transactions API (`GET /transactions?reference_id=`). The docs
   don't say a v3 payout shows up there; test mode showed it does, with its reference and
@@ -778,8 +820,7 @@ first (D18). `--split dev --pack dev-009` runs part of the dev split, for tuning
   includes its end, so a period ending at midnight asks up to 1 ms before.
 - **Test mode rate-limits reads.** Five payout reads every 3 seconds drew `429 Too Many
   Requests`; the test-mode batch now polls one transaction listing instead. The nightly
-  step retries a minute apart, and the payout workflow's provider calls 5, 15 and 45
-  seconds apart (`PROVIDER_CALL_ATTEMPTS` in `app/payouts/workflow.py`).
+  step retries a minute apart; the payout workflow waits out a 429 like an outage (D34).
 - **A next-page link is the provider's text.** Following it blindly would send the
   secret key wherever it points, so the client follows only `/transactions` paths.
 - **Test mode charges per payout, not in a daily lump.** Each settled payout's

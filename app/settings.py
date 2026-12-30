@@ -29,7 +29,9 @@ DEFAULT_PROVIDER_FEE_VAT_PERCENT = 11
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # hide_input_in_errors: a refused or malformed value is a secret as often as not (a live
+    # key, a database URL with its password), and the error is printed at start-up.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # The application tables (ledger, payouts). A SQLAlchemy URL: postgresql+psycopg://...
     database_url: str

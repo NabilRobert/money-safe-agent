@@ -79,7 +79,7 @@ def _succeed(session: Session, payout: Payout, attempt: PayoutAttempt) -> bool:
     """Settle the attempt. Returns False when the payout can't move to succeeded."""
     if not move_payout(payout, "succeeded", "provider"):
         return False
-    _close(attempt, "succeeded")
+    close_attempt(attempt, "succeeded")
     post_payout_entry(session, payout.id, attempt.attempt_number, "settled", payout.amount)
     return True
 
@@ -94,14 +94,15 @@ def _fail(
 ) -> None:
     if not move_payout(payout, "failed", "provider"):
         return
-    _close(attempt, "failed")
+    close_attempt(attempt, "failed")
     post_payout_entry(session, payout.id, attempt.attempt_number, "released", payout.amount)
     if is_retryable and attempt.attempt_number < max_attempts:
         # Back to approved, so the workflow opens the next attempt with a new key (D22).
         move_payout(payout, "approved", "workflow")
 
 
-def _close(attempt: PayoutAttempt, status: AttemptStatus) -> None:
+def close_attempt(attempt: PayoutAttempt, status: AttemptStatus) -> None:
+    """Mark the attempt finished with this status, now."""
     attempt.status = status
     attempt.closed_at = datetime.now(UTC)
 

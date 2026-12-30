@@ -559,6 +559,58 @@ regulations.**
   shows can be seeded. The run is the backstop for the webhook path (06's design outline:
   "reconcile everything").
 
+**D34. A provider outage is waited out inside the payout's workflow (slice 8).**
+- **The gap:** provider calls were DBOS step retries, 5, 15 and 45 seconds apart. An
+  outage longer than that minute ended the payout's workflow in DBOS's `ERROR` status,
+  with the payout left `approved`, `submitted` or `in_flight` and its money reserved.
+  Nothing brought it back: DBOS's resume skips errored workflows.
+- **Built:** the provider steps (`submit_attempt_step`, `check_attempt_step`) return a
+  `ProviderTrouble` instead of raising (`app/payouts/provider_trouble.py`). A network
+  error, a 5xx or a 429 is waited out with `DBOS.sleep`, on the polling back-off (10
+  seconds doubling to 15 minutes), within the payout's wait budget
+  (`PAYOUT_MAX_WAIT_SECONDS`, 4 days). Any other 4xx, or an outage past the budget,
+  sends the payout to `manual_review`, now also from `approved`. The webhook workflow
+  waits the same way, and otherwise leaves the news to the nightly reconciliation.
+  - Never twice: each try of the send step looks the attempt up by `reference_id` before
+    sending, and sends with it as the idempotency key, as before.
+  - The waits are `DBOS.sleep`, which DBOS keeps in Postgres, so a worker restarted
+    mid-outage should carry on where it was. Not tested here: the crash test kills a
+    worker while a payout is `submitted`, not mid-outage.
+- **Options considered:**
+  - `dbos workflow resume`: rejected. It doesn't touch `ERROR` workflows (its update
+    skips `SUCCESS` and `ERROR`, DBOS 3.9.0).
+  - `DBOS.fork_workflow` from a sweeper on a schedule: rejected. It restarts a workflow
+    from a chosen step, but under a new workflow id per fork (the payout's own id is what makes a
+    double enqueue run once), a sweeper to find them, and a cap so a bug isn't forked
+    forever. More moving parts than not erroring in the first place.
+  - Catching `DBOSMaxStepRetriesExceeded` in the workflow and waiting: rejected after a
+    repro. DBOS records the step's error with its causes, and `httpx.HTTPStatusError`
+    doesn't survive pickling (`__init__` needs `request` and `response`), so a workflow
+    replayed after a 5xx outage can't raise the recorded error again.
+  - Unlimited step retries: rejected. The waits would be in memory, not durable, and
+    there would be no way out to `manual_review`.
+- **Known gap:** an error that isn't the provider's (a bug, the database down
+  mid-step) still ends a workflow in `ERROR`. The runbook says how to find one.
+
+**D35. Leaving manual_review: `POST /v1/payouts/{id}/reviews` (slice 8).**
+- A verdict on the open attempt, `succeeded`, `failed` or `retry`, with a required
+  reason, stored in `payout_reviews` (migration 0009; `app/payouts/reviews.py`). Each
+  verdict posts the entry that clears the reservation: `settled` for succeeded,
+  `released` for failed and retry. Retry returns the payout to `approved` and queues a
+  workflow under its own id (`payout-<id>-review-<review id>`), which opens the next
+  attempt with a new reference.
+- Approver only, and never the payout's drafter (D19). Only a payout in `manual_review`;
+  the payout row is locked, so a second review finds it out of manual review (409). An
+  Idempotency-Key returns the first review.
+- The reviewer is the safeguard against paying twice on retry: they confirm at the
+  provider that the open attempt wasn't paid. If it was, the nightly reconciliation
+  reports the second payment as `duplicate_payout`.
+- API only. Showing it on the approval screen would take a new view (payouts in
+  manual_review, with the open attempt's reference and the review reason), which is more
+  than a small change; the runbook says to use the API.
+- Rejected: reusing `payout_decisions`. Its rows are approvals of a draft version; a
+  review decides an attempt.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |

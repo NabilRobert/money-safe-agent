@@ -17,10 +17,12 @@ from dbos import DBOS
 from sqlalchemy import select
 
 from app.db import get_sessionmaker
+from app.payouts.provider_trouble import ProviderTrouble
 from app.payouts.tables import PayoutAttempt
 from app.payouts.workflow import (
     EVENT_WORKFLOW_NAME,
     PROVIDER_EVENT_TOPIC,
+    ProviderWaits,
     check_attempt_step,
     workflow_id_for,
 )
@@ -66,19 +68,36 @@ def find_event_attempt_step(event_id: int) -> EventAttempt | None:
     )
 
 
+def check_until_answered(attempt: EventAttempt) -> str | None:
+    """Check the attempt at the provider, waiting out an outage as the payout workflow
+    does. None when the provider refused, or stayed down past the wait budget: the
+    nightly reconciliation then reports whatever this event would have changed."""
+    waits = ProviderWaits.from_settings()
+    while True:
+        checked = check_attempt_step(
+            str(attempt.payout_id),
+            attempt.attempt_number,
+            attempt.reference_id,
+            attempt.provider_payout_id,
+        )
+        if not isinstance(checked, ProviderTrouble):
+            return checked
+        if not checked.is_transient or waits.is_used_up:
+            return None
+        DBOS.sleep(waits.take_next())
+
+
 @DBOS.workflow(name=EVENT_WORKFLOW_NAME)
 def apply_provider_event(event_id: int) -> str | None:
     """Apply one stored event. Returns the payout's status; None if the event names no
-    attempt of ours (it stays stored for reconciliation, slice 7)."""
+    attempt of ours (it stays stored for reconciliation, slice 7), or if the provider
+    couldn't be asked about it (D34)."""
     attempt = find_event_attempt_step(event_id)
     if attempt is None:
         return None
-    status = check_attempt_step(
-        str(attempt.payout_id),
-        attempt.attempt_number,
-        attempt.reference_id,
-        attempt.provider_payout_id,
-    )
+    status = check_until_answered(attempt)
+    if status is None:
+        return None
     payout_workflow_id = workflow_id_for(attempt.payout_id)
     # A payout run some other way (a test, a hand-started workflow) has no workflow under
     # this id; sending to an id that doesn't exist is an error in DBOS.
