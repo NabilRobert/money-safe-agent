@@ -118,6 +118,7 @@ def point_app_at(database_url: str) -> sessionmaker[Session]:
     get_settings.cache_clear()
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
+    app_settings()  # A missing setting is named here, before anything reads it unguarded.
     return get_sessionmaker()
 
 
