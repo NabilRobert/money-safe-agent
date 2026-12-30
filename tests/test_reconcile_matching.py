@@ -5,8 +5,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from app.providers.xendit_schemas import Transaction, TransactionFee
+from app.reconcile.findings import AttemptBooks
 from app.reconcile.matching import (
-    AttemptBooks,
     Comparison,
     FeeTariff,
     FeeToBook,

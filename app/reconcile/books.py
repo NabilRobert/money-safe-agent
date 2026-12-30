@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from app.ledger.tables import AccountCode, EntryLine, JournalEntry
 from app.payouts.tables import Payout, PayoutAttempt
-from app.reconcile.matching import MONEY_LEFT, AttemptBooks, books_state
+from app.reconcile.findings import AttemptBooks, books_state
+from app.reconcile.matching import MONEY_LEFT
 from app.reconcile.period import ReportPeriod
 
 # How long a retried payout's attempts are looked up each night. A provider can pay an

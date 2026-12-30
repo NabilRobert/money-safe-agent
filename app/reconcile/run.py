@@ -32,14 +32,8 @@ from app.reconcile.books import (
     attempts_paid_in,
     books_money_out,
 )
-from app.reconcile.matching import (
-    AttemptBooks,
-    Comparison,
-    FeeTariff,
-    Finding,
-    compare,
-    provider_money_out,
-)
+from app.reconcile.findings import AttemptBooks, Finding
+from app.reconcile.matching import Comparison, FeeTariff, compare, provider_money_out
 from app.reconcile.period import ReportPeriod
 from app.reconcile.tables import ReconciliationMismatch, ReconciliationRun
 from app.settings import Settings
