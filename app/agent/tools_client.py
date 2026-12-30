@@ -29,9 +29,10 @@ class ApTools:
     def __init__(self, client: Client) -> None:
         self.client = client
 
-    async def read_document(self, document_id: UUID) -> str:
+    async def read_document(self, pack_id: UUID, document_id: UUID) -> str:
+        arguments: dict[str, object] = {"pack_id": str(pack_id), "document_id": str(document_id)}
         with tool_span("read_document"):
-            result = await self.client.call_tool("read_document", {"document_id": str(document_id)})
+            result = await self.client.call_tool("read_document", arguments)
             return text_of(result)
 
     async def draft_payout(

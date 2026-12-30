@@ -78,9 +78,10 @@ def build_server(sessions: sessionmaker[Session]) -> MCPServer:
 
 def add_lookups(server: MCPServer, run: InSession) -> None:
     @server.tool()
-    async def read_document(document_id: UUID) -> str:
+    async def read_document(pack_id: UUID, document_id: UUID) -> str:
         """The text of one document in a pack waiting to be drafted, as code extracted it."""
-        return await run(partial(text_of_document, document_id=document_id))
+        work = partial(text_of_document, pack_id=pack_id, document_id=document_id)
+        return await run(work)
 
     @server.tool()
     async def get_supplier(npwp: str) -> SupplierView | None:

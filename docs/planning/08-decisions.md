@@ -617,6 +617,12 @@ regulations.**
   started the app. This is what 05's privacy rule asks for.
 - The fake bank takes any value with that start, which every default already has.
 
+**D37. `read_document` takes the pack as well as the document.**
+- A document outside the named pack is refused, so an id from another pack reads nothing.
+- It doesn't bind a run to one pack: the caller names both. The graph, not the model,
+  picks them. Binding would take a key per run through the gateway, which isn't worth it
+  while the model chooses no tool arguments.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |

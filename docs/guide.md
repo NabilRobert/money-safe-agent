@@ -160,7 +160,7 @@ sequenceDiagram
     participant Tools as Tools server
     participant DB as Postgres
     API->>DB: which documents have no stored reading?
-    API->>GW: read_document(id), with the agent's key
+    API->>GW: read_document(pack, id), with the agent's key
     GW->>GW: key, allow-list, audit line
     GW->>Tools: forwarded, with the tools' own key
     Tools->>DB: document text (PDF text or OCR)
@@ -190,8 +190,8 @@ sequenceDiagram
    The gateway (mcp-security-gateway, its own container; config in `ops/gateway/`)
    checks the agent's key, allows only the six tools, and writes an audit line before
    forwarding. The tools server (`app/tools/http.py`) answers only the gateway's own key;
-   `app/tools/lookups.py: text_of_document` returns the text, only while the pack waits
-   to be drafted. On the way back the gateway scans the text with its built-in rules and
+   `app/tools/lookups.py: text_of_document` returns the text, only for a document of the
+   named pack (D37) and only while that pack waits to be drafted. On the way back the gateway scans the text with its built-in rules and
    ours (`app/checks/instruction_rules.yaml`). A flagged text is fenced as untrusted and
    logged (`on_suspicious: annotate`).
 6. **Read the fields** (`app/agent/reader.py: OpenAIReader`): one model call per document,
