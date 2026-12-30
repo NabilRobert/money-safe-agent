@@ -53,8 +53,12 @@ TARIFF: Final = FeeTariff(payout_fee=2_500, vat_percent=11)
 FEE_WITH_VAT: Final = 2_775
 DEARER_FEE: Final = 5_000
 DEARER_FEE_WITH_VAT: Final = 5_550
-# Long enough for the fake bank (settle 0.3 s, reverse 0.3 s later) to finish.
+# Long enough for the fake bank (settle 0.3 s) to finish.
 SETTLE_WAIT_SECONDS: Final = 1.0
+# How long after paying this module's fake bank reverses. The suite's 0.3 s let a busy
+# machine's workflow first see "reversed", not "succeeded".
+REVERSE_AFTER_SECONDS: Final = 3.0
+REVERSAL_WAIT_SECONDS: Final = REVERSE_AFTER_SECONDS + SETTLE_WAIT_SECONDS
 RETRY_SETTLE_WAIT: Final = 10.0
 
 
@@ -73,7 +77,9 @@ class SeededDay:
 @pytest.fixture(scope="module")
 def own_fakebank(api_url: str) -> Iterator[str]:
     """A fake bank for this module alone, which the workflow pays meanwhile."""
-    with serve_in_thread(create_app(fakebank_settings_for(api_url))) as url:
+    settings = fakebank_settings_for(api_url)
+    slower = settings.model_copy(update={"reverse_after_seconds": REVERSE_AFTER_SECONDS})
+    with serve_in_thread(create_app(slower)) as url:
         with pytest.MonkeyPatch.context() as patch:
             patch.setenv("PROVIDER_BASE_URL", url)
             get_settings.cache_clear()
@@ -130,7 +136,7 @@ def seeded_day(dbos_launched: None, own_fakebank: str) -> SeededDay:  # noqa: AR
         # The reversal's webhook never arrives, so only the report shows it.
         reversal, _ = pay(session, own_fakebank, {"final_status": "REVERSED", "webhooks": "lost"})
         dearer, _ = pay(session, own_fakebank, {"payout_fee": DEARER_FEE})
-    time.sleep(SETTLE_WAIT_SECONDS)
+    time.sleep(REVERSAL_WAIT_SECONDS)
     period = ReportPeriod(starts_at=starts_at, ends_before=datetime.now(UTC) + timedelta(seconds=1))
     return SeededDay(
         clean=clean,
