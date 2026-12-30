@@ -92,10 +92,19 @@ is stored as a new run, so the history shows when a mismatch appeared and went a
 | `reversal_not_booked` | The provider reversed a payout the books show as paid | The supplier is owed again. Confirm the return at the provider. |
 | `status_mismatch`, `unknown_provider_status` | Any other disagreement, or a status this app doesn't know | Read the transaction at the provider and decide by hand. |
 
-**Not built:** recovery cases and the entries to book them. The ledger has no receivable
-account (`AccountCode`, `app/ledger/tables.py`), so a duplicate or an overpayment can't
-yet be booked as money the supplier owes back. Record it outside the app until then, and
-never correct the original entry.
+**Booking money to get back** (D39), for a `duplicate_payout` or an `amount_difference`
+where the provider paid more. Never correct the original entry.
+
+1. Confirm both transactions at the provider.
+2. As an approver, book it: `POST /v1/recoveries` with
+   `{"mismatch_id": …, "reason": "what you saw"}`. The amount comes from the finding.
+3. Ask the supplier to send it back.
+4. When it arrives in the bank account: `POST /v1/recoveries/{id}/repayments` with
+   `{"note": "the bank line"}`. `GET /v1/recoveries` lists what is still owed
+   (`received_at` empty).
+
+One recovery covers an attempt, and it is repaid in full. A part payment, or netting
+against the next invoice, is recorded outside the app.
 
 ## 3. Webhook token failures
 

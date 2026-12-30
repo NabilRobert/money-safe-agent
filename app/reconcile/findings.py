@@ -33,6 +33,8 @@ class Finding:
     payout_id: UUID | None  # None when the reference is none of ours.
     provider_transaction_id: str | None  # None when the provider has no transaction.
     detail: str
+    # Whole rupiah paid beyond what was owed; None when the finding shows none.
+    overpaid: int | None = None
 
 
 def books_state(events: frozenset[str]) -> State:
@@ -47,7 +49,11 @@ def books_state(events: frozenset[str]) -> State:
 
 
 def finding(
-    kind: MismatchKind, transaction: Transaction, books: AttemptBooks, detail: str
+    kind: MismatchKind,
+    transaction: Transaction,
+    books: AttemptBooks,
+    detail: str,
+    overpaid: int | None = None,
 ) -> Finding:
     """A finding about a transaction matched to an attempt of ours."""
     return Finding(
@@ -56,15 +62,16 @@ def finding(
         payout_id=books.payout_id,
         provider_transaction_id=transaction.id,
         detail=detail,
+        overpaid=overpaid,
     )
 
 
-def duplicate_payout(extra: Transaction, books: AttemptBooks) -> Finding:
+def duplicate_payout(extra: Transaction, books: AttemptBooks, overpaid: int | None) -> Finding:
     detail = (
         f"The provider paid this payout again: {rupiah(extra.amount)} in transaction "
         f"{extra.id}, status {extra.status}."
     )
-    return finding("duplicate_payout", extra, books, detail)
+    return finding("duplicate_payout", extra, books, detail, overpaid)
 
 
 def not_in_books(transaction: Transaction) -> Finding:

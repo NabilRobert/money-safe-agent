@@ -97,6 +97,37 @@ def test_same_reference_paid_twice_is_a_duplicate() -> None:
     assert comparison.findings[0].provider_transaction_id == again.id
 
 
+def overpaid_of(comparison: Comparison) -> list[int | None]:
+    return [found.overpaid for found in comparison.findings]
+
+
+def test_a_second_payment_is_overpaid_by_its_whole_amount() -> None:
+    attempt = books(PAID)
+    twice = [transaction(attempt.reference_id), transaction(attempt.reference_id)]
+    comparison = compare(twice, {attempt.reference_id: attempt}, [], TARIFF)
+    assert overpaid_of(comparison) == [AMOUNT]
+
+
+def test_only_the_excess_of_a_larger_payment_is_overpaid() -> None:
+    attempt = books(PAID)
+    comparison = compare_one(attempt, transaction(attempt.reference_id, amount=AMOUNT + 1_000))
+    assert overpaid_of(comparison) == [1_000]
+
+
+def test_a_smaller_payment_has_nothing_to_recover() -> None:
+    attempt = books(PAID)
+    comparison = compare_one(attempt, transaction(attempt.reference_id, amount=AMOUNT - 1_000))
+    assert overpaid_of(comparison) == [None]
+
+
+def test_a_reversed_second_payment_has_nothing_to_recover() -> None:
+    attempt = books(PAID)
+    second = transaction(attempt.reference_id, status="REVERSED", minutes_later=5)
+    twice = [transaction(attempt.reference_id), second]
+    comparison = compare(twice, {attempt.reference_id: attempt}, [], TARIFF)
+    assert overpaid_of(comparison) == [None]
+
+
 def test_failed_attempt_the_provider_paid_after_all_is_a_duplicate_of_the_retry() -> None:
     first = books(RETURNED, attempt_number=1)
     retry = books(PAID, attempt_number=2, payout_id=first.payout_id)

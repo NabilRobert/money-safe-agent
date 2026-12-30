@@ -33,6 +33,7 @@ class MismatchView(BaseModel):
     payout_id: UUID | None  # None when the reference is none of ours.
     provider_transaction_id: str | None  # None when the provider has no transaction.
     detail: str
+    overpaid: int | None  # Whole rupiah a recovery can book; None when there's none.
 
 
 def list_runs(session: Session, limit: int) -> list[RunView]:

@@ -95,7 +95,8 @@ def compare(
     findings = [missing_at_provider(books) for books in unreported]
     extras = duplicate_extras([*transactions, *earlier_payments], books_by_reference)
     findings.extend(
-        duplicate_payout(extra, books_by_reference[extra.reference_id]) for extra in extras
+        duplicate_payout(extra, books_by_reference[extra.reference_id], money_still_out(extra))
+        for extra in extras
     )
     extra_ids = {extra.id for extra in extras}
     fees: list[FeeToBook] = []
@@ -110,6 +111,13 @@ def compare(
         if is_fee_charged(transaction):
             fees.append(fee_to_book(transaction, books))
     return Comparison(findings=findings, fees_to_book=fees)
+
+
+def money_still_out(transaction: Transaction) -> int | None:
+    """The transaction's amount if the money is gone; None for a reversed one."""
+    if PROVIDER_STATES.get(transaction.status) == "paid":
+        return transaction.amount
+    return None
 
 
 def fee_to_book(transaction: Transaction, books: AttemptBooks) -> FeeToBook:
@@ -128,6 +136,8 @@ def compare_attempt(
     """What is wrong with one matched pair; empty when they agree."""
     found: list[Finding] = []
     if transaction.amount != books.amount:
+        excess = transaction.amount - books.amount
+        is_recoverable = excess > 0 and money_still_out(transaction) is not None
         found.append(
             finding(
                 "amount_difference",
@@ -135,6 +145,7 @@ def compare_attempt(
                 books,
                 f"The provider sent {rupiah(transaction.amount)}; "
                 f"the payout is {rupiah(books.amount)}.",
+                overpaid=excess if is_recoverable else None,
             )
         )
     status = compare_status(transaction, books)

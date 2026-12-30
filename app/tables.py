@@ -16,6 +16,7 @@ from app.people import tables as people_tables
 from app.providers import tables as provider_tables
 from app.purchasing import tables as purchasing_tables
 from app.reconcile import tables as reconcile_tables
+from app.recovery import tables as recovery_tables
 from app.spend import tables as spend_tables
 from app.suppliers import tables as supplier_tables
 
@@ -27,6 +28,7 @@ TABLE_MODULES = (
     provider_tables,
     purchasing_tables,
     reconcile_tables,
+    recovery_tables,
     spend_tables,
     supplier_tables,
 )

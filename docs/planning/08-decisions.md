@@ -633,6 +633,17 @@ regulations.**
 - **Not covered:** a second transaction under the same reference on a later day, which
   only something outside the app could send; and an attempt paid more than 30 days late.
 
+**D39. Money paid twice is booked as owed by the supplier.**
+- `POST /v1/recoveries` takes a reconciliation finding and a reason. The amount is what
+  the provider's report showed paid beyond the payout (`overpaid` on the finding), never a
+  typed figure. It posts Dr Piutang Supplier, Cr Saldo Provider.
+- `POST /v1/recoveries/{id}/repayments` records the money back in our bank account:
+  Dr Bank, Cr Piutang Supplier. In full only.
+- Approver only. One recovery per attempt, since the ledger posts an event once per
+  attempt; it covers every extra payment that run saw under the reference.
+- Not covered: partial repayments, netting against the supplier's next invoice, writing a
+  debt off, and the second payment's fee.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |

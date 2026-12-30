@@ -151,6 +151,7 @@ def mismatch_row(run_id: int, found: Finding) -> ReconciliationMismatch:
         payout_id=found.payout_id,
         provider_transaction_id=found.provider_transaction_id,
         detail=found.detail,
+        overpaid=found.overpaid,
     )
 
 

@@ -17,6 +17,7 @@ from app.api.routes import (
     packs,
     payouts,
     reconciliation,
+    recoveries,
     sessions,
     suppliers,
     webhooks,
@@ -36,7 +37,18 @@ async def start_tracing(_app: FastAPI) -> AsyncGenerator[None]:
 # included. The routes that act on a payout make spans in its trace instead.
 api = FastAPI(title="money-safe-agent", lifespan=start_tracing, telemetry={"tracing": False})
 install_problem_handlers(api)
-for module in (health, sessions, packs, payouts, suppliers, ledger, reconciliation, webhooks):
+ROUTE_MODULES = (
+    health,
+    sessions,
+    packs,
+    payouts,
+    suppliers,
+    ledger,
+    reconciliation,
+    recoveries,
+    webhooks,
+)
+for module in ROUTE_MODULES:
     api.include_router(module.router)
 
 # Mounted last: a mount at "/" would otherwise answer every path before the routes do.

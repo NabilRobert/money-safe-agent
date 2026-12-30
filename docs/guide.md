@@ -455,7 +455,7 @@ sequenceDiagram
 
 | Mismatch (02, §7) | What it means | A person then |
 |---|---|---|
-| `duplicate_payout` | the provider paid one payout more than once | opens a recovery case with the supplier |
+| `duplicate_payout` | the provider paid one payout more than once | books a recovery from the supplier (below) |
 | `not_in_books` | money left under a reference this app never sent (a dashboard payout, a fee lump) | finds who sent it |
 | `missing_at_provider` | the books say paid; the provider has no record | checks the provider's dashboard |
 | `amount_difference` | the provider's amount isn't the payout's | checks both |
@@ -469,6 +469,11 @@ sequenceDiagram
 
 The fake bank seeds each one (`tests/test_reconciliation.py`): a second payout under the
 same reference with a new key, a reversal whose webhook is lost, a dearer fee.
+
+**Getting money back** (D39). A finding with `overpaid` set can be booked:
+`POST /v1/recoveries` (`app/recovery/service.py: open_recovery`) posts Dr Piutang
+Supplier, Cr Saldo Provider. When the supplier repays,
+`record_repayment` posts Dr Bank, Cr Piutang Supplier.
 
 **The balance check.** Each run stores what the provider took out of our balance for the
 period's payouts (a paid one's amount and fee; only the fee for a reversal) and what the
@@ -649,6 +654,8 @@ first (D18). `--split dev --pack dev-009` runs part of the dev split, for tuning
 | Utang Usaha | Accounts payable: what we owe suppliers | `AccountCode.UTANG_USAHA` |
 | Kliring Payout | Clearing account: money sent to the provider, result not yet known (D20) | `AccountCode.KLIRING_PAYOUT` |
 | Saldo Provider | Our balance held at the payout provider | `AccountCode.SALDO_PROVIDER` |
+| Piutang Supplier | Money a supplier owes back because they were paid too much (D39) | `AccountCode.PIUTANG_SUPPLIER` |
+| Recovery | The record that books that money as owed, from a reconciliation finding | `app/recovery/` |
 | Reserve, settle, release, reverse | The ledger events of an attempt: sent, succeeded, failed, returned by the bank after success | `post_payout_entry`, `EVENT_ACCOUNTS` |
 | State machine | The payout states and the only moves allowed between them, each with who may make it | `app/payouts/states.py: TRANSITIONS` |
 | Outcome | What one provider status (and failure code) means: waiting, in flight, succeeded, failed, reversed, manual review | `app/payouts/outcomes.py: classify` |
