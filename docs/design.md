@@ -179,7 +179,9 @@ hold (D23).
   whole live budget is $2 (D18). **Spend so far: $0, since no model has been called.**
 - **Tracing:** one OpenTelemetry trace per payout, from intake to the last webhook
   ([guide](guide.md#one-trace-per-payout)).
-- **Not built:** backups and alerts. The runbook marks the steps that need them.
+- **Backups:** a nightly dump kept only if it restores (`ops/backup/backup.sh`, D40), on
+  the same server.
+- **Not built:** alerts, and a copy of the backups off the server.
 
 ## 8. Results
 
@@ -199,8 +201,7 @@ policy unreliably across repeated runs (τ-bench, APEX-Accounting).
 
 ## 9. What's next
 
-- **Listed follow-ups:** backups; a receivable account for money to recover from a
-  supplier (runbook §2); a pack check on `read_document`; a stricter test-key rule (05).
+- **Backups off the server,** and alerts when a run or a backup fails.
 - **The first paid model run**, approved first (D18), to fill in §8.
 - **Review on the approval screen:** a view of payouts in `manual_review` with the
   open attempt's reference; today it is API only (D35).

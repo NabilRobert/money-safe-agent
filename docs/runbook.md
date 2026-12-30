@@ -173,11 +173,21 @@ other than 429), goes to `manual_review` with a reason starting "sending failed"
 
 ## 6. Restoring from a backup
 
-**Not built:** backups. `docs/deploy.md` doesn't set any up yet. When it does, a restore
-goes like this:
+`ops/backup/backup.sh` writes `backups/money-safe-<UTC time>.dump`, kept only if it
+restores (D40; scheduling in [deploy.md](deploy.md#backups)). To restore:
 
-1. Keep the worker stopped, so no workflow resumes before the books are checked.
-2. Restore the database.
+1. Stop everything that uses the database, so no workflow resumes before the books are
+   checked: `docker compose stop app worker` (and `tools`, if the agent runs).
+2. Replace the database with the copy:
+
+   ```bash
+   docker compose exec -T db dropdb --force -U money_safe --maintenance-db=postgres money_safe
+   docker compose exec -T db createdb -U money_safe money_safe
+   docker compose exec -T db pg_restore --exit-on-error --no-owner --no-privileges \
+     -U money_safe -d money_safe < backups/money-safe-<UTC time>.dump
+   docker compose run --rm --no-deps migrate
+   ```
+
 3. Run `money-safe reconcile --day <date>` for every WIB day from the backup's date to
    today. Payouts the provider made after the backup show up as `not_in_books`: their
    payouts and entries are what the backup lost.

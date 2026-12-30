@@ -192,7 +192,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict),
 | `evals/devset-v1/`, `evals/evalset-v1/` | The dev and test splits' manifests: pack ids, cases, seeds and answer-key hashes |
 | `evals/runs/` | The committed eval runs CI compares ([guide](docs/guide.md#the-eval-gate)) |
 | `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2, pytesseract, PyYAML) |
-| `ops/` | `crash-demo.sh` (kill the worker mid-payout), the demo's snapshot and nightly reset (`demo/`), the reverse-proxy example, and the gateway's config (`gateway/`) |
+| `ops/` | `crash-demo.sh` (kill the worker mid-payout), the database backup (`backup/`), the demo's snapshot and nightly reset (`demo/`), the reverse-proxy example, and the gateway's config (`gateway/`) |
 | `tests/` | pytest and Hypothesis, against a throwaway Postgres |
 | `docs/design.md` | The design: trade-offs, failure analysis, security, results, with the research cited |
 | `docs/guide.md` | How one pack becomes a paid payout through the code, a glossary, where to change things |

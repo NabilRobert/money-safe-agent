@@ -644,6 +644,13 @@ regulations.**
 - Not covered: partial repayments, netting against the supplier's next invoice, writing a
   debt off, and the second payment's fee.
 
+**D40. Backups are a host script that proves each copy restores.**
+- `pg_dump` of the one database, restored into a scratch database before the copy is kept;
+  14 days of copies; scheduled by host cron, like the demo reset.
+- Rejected: a backup service or `pgBackRest`. One small database and no point-in-time
+  need; the provider's transaction report already rebuilds what a day-old copy lacks.
+- Not covered: a copy off the server, encryption at rest, and an alert when it fails.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |

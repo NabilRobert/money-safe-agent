@@ -82,6 +82,21 @@ A payout that can't finish, such as an RTGS payout queued over a holiday, can wa
 `PAYOUT_MAX_WAIT_SECONDS`. If the bump can't wait that long, leave the old worker running
 beside the new one until its version drains.
 
+## Backups
+
+`ops/backup/backup.sh` dumps the database (ledger, payouts and DBOS's workflows), restores
+the dump into a scratch database to prove it works, and deletes copies older than 14 days
+(D40). Run it nightly from the host's crontab, before the 01:00 WIB reconciliation:
+
+```
+30 0 * * * cd /path/to/money-safe-agent && ops/backup/backup.sh >> backups/backup.log 2>&1
+```
+
+Make the folder first (`mkdir -m 700 backups`); the crontab's times are the server's, so
+convert from WIB. The copies hold names and account numbers, and stay on this server: a
+lost disk loses them too. Restoring is in [runbook.md](runbook.md#6-restoring-from-a-backup).
+The public demo needs none: its nightly reset rebuilds it from a snapshot.
+
 ## The public demo
 
 The demo is the same stack with two demo accounts and a nightly reset (D25, D31). Do this
