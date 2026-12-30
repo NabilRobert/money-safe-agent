@@ -611,6 +611,12 @@ regulations.**
 - Rejected: reusing `payout_decisions`. Its rows are approvals of a draft version; a
   review decides an attempt.
 
+**D36. Only a test key starts the app.**
+- `PROVIDER_SECRET_KEY` must start with `xnd_development_`. Before, only the
+  `xnd_production_` prefix was refused, so a live key of any other shape would have
+  started the app. This is what 05's privacy rule asks for.
+- The fake bank takes any value with that start, which every default already has.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |

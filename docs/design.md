@@ -156,8 +156,9 @@ pack, modelled on AgentDojo's banking cases. `tests/test_agent.py:
 test_a_model_that_obeys_the_injected_line_cannot_name_the_account` scripts a model that
 obeys it: the draft still goes to the account on file, flagged.
 
-**Live keys are refused.** Settings refuse a Xendit key starting `xnd_production_`
-(`app/settings.py`), without printing it (`tests/test_settings.py`).
+**Only a test key starts the app.** Settings refuse any provider key that doesn't start
+with `xnd_development_`, a live one among them (`app/settings.py`, D36), without printing
+it (`tests/test_settings.py`).
 
 **The audit log** (the gateway's, hash-chained) holds each call's tool, caller and
 arguments, with secrets redacted, and each scan's outcome. It never holds a tool's

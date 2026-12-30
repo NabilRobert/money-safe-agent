@@ -56,9 +56,9 @@ so those do appear.
 - The Xendit key, the webhook token, the gateway and tools keys and the model key live
   in environment variables (`.env`, which git ignores). `.env.example` has placeholders
   only.
-- A live Xendit key stops the app at start-up: any `PROVIDER_SECRET_KEY` starting
-  `xnd_production_` is refused (`app/settings.py: refuse_live_key`, D3). Other keys are
-  accepted, since the fake bank takes any.
+- Only a test key starts the app: a `PROVIDER_SECRET_KEY` that doesn't start with
+  `xnd_development_` is refused at start-up (`app/settings.py: require_test_key`, D36), so
+  a live key, or a key of an unknown shape, can't be used by mistake.
 - The tools server's key is held by the gateway alone; the agent only has its own key to
   the gateway.
 - A settings error names the settings that are wrong, not their values, so a bad key
