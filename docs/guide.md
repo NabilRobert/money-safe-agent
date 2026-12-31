@@ -160,7 +160,7 @@ sequenceDiagram
     participant Tools as Tools server
     participant DB as Postgres
     API->>DB: which documents have no stored reading?
-    API->>GW: read_document(id), with the agent's key
+    API->>GW: read_document(pack, id), with the agent's key
     GW->>GW: key, allow-list, audit line
     GW->>Tools: forwarded, with the tools' own key
     Tools->>DB: document text (PDF text or OCR)
@@ -190,8 +190,8 @@ sequenceDiagram
    The gateway (mcp-security-gateway, its own container; config in `ops/gateway/`)
    checks the agent's key, allows only the six tools, and writes an audit line before
    forwarding. The tools server (`app/tools/http.py`) answers only the gateway's own key;
-   `app/tools/lookups.py: text_of_document` returns the text, only while the pack waits
-   to be drafted. On the way back the gateway scans the text with its built-in rules and
+   `app/tools/lookups.py: text_of_document` returns the text, only for a document of the
+   named pack (D37) and only while that pack waits to be drafted. On the way back the gateway scans the text with its built-in rules and
    ours (`app/checks/instruction_rules.yaml`). A flagged text is fenced as untrusted and
    logged (`on_suspicious: annotate`).
 6. **Read the fields** (`app/agent/reader.py: OpenAIReader`): one model call per document,
@@ -441,7 +441,9 @@ sequenceDiagram
    reads the attempts sent in the period that the books show as paid. Any of those the
    report doesn't list is looked up by reference (`find_transaction`): one sent at
    23:59:59 WIB is in the next day's report, and one the provider has no record of is
-   missing.
+   missing. `attempts_of_retried_payouts` adds every attempt of any payout retried in
+   the last 30 days, so a first attempt paid on an earlier day still shows as a second
+   payment (D38).
 5. **The comparison.** `app/reconcile/matching.py: compare` boils each side down to one
    state (in flight, paid, reversed or returned) and names each disagreement; the table
    below lists them. It also lists each fee the provider charged.
@@ -453,7 +455,7 @@ sequenceDiagram
 
 | Mismatch (02, §7) | What it means | A person then |
 |---|---|---|
-| `duplicate_payout` | the provider paid one payout more than once | opens a recovery case with the supplier |
+| `duplicate_payout` | the provider paid one payout more than once | books a recovery from the supplier (below) |
 | `not_in_books` | money left under a reference this app never sent (a dashboard payout, a fee lump) | finds who sent it |
 | `missing_at_provider` | the books say paid; the provider has no record | checks the provider's dashboard |
 | `amount_difference` | the provider's amount isn't the payout's | checks both |
@@ -467,6 +469,11 @@ sequenceDiagram
 
 The fake bank seeds each one (`tests/test_reconciliation.py`): a second payout under the
 same reference with a new key, a reversal whose webhook is lost, a dearer fee.
+
+**Getting money back** (D39). A finding with `overpaid` set can be booked:
+`POST /v1/recoveries` (`app/recovery/service.py: open_recovery`) posts Dr Piutang
+Supplier, Cr Saldo Provider. When the supplier repays,
+`record_repayment` posts Dr Bank, Cr Piutang Supplier.
 
 **The balance check.** Each run stores what the provider took out of our balance for the
 period's payouts (a paid one's amount and fee; only the fee for a reversal) and what the
@@ -647,6 +654,8 @@ first (D18). `--split dev --pack dev-009` runs part of the dev split, for tuning
 | Utang Usaha | Accounts payable: what we owe suppliers | `AccountCode.UTANG_USAHA` |
 | Kliring Payout | Clearing account: money sent to the provider, result not yet known (D20) | `AccountCode.KLIRING_PAYOUT` |
 | Saldo Provider | Our balance held at the payout provider | `AccountCode.SALDO_PROVIDER` |
+| Piutang Supplier | Money a supplier owes back because they were paid too much (D39) | `AccountCode.PIUTANG_SUPPLIER` |
+| Recovery | The record that books that money as owed, from a reconciliation finding | `app/recovery/` |
 | Reserve, settle, release, reverse | The ledger events of an attempt: sent, succeeded, failed, returned by the bank after success | `post_payout_entry`, `EVENT_ACCOUNTS` |
 | State machine | The payout states and the only moves allowed between them, each with who may make it | `app/payouts/states.py: TRANSITIONS` |
 | Outcome | What one provider status (and failure code) means: waiting, in flight, succeeded, failed, reversed, manual review | `app/payouts/outcomes.py: classify` |

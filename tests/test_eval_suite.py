@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from app.settings import Settings, get_settings
 from docgen.splits import DEV_SPLIT
 from evals.check import problems_in
-from evals.cli import app_settings, drafter_for
+from evals.cli import app_settings, drafter_for, point_app_at
 from evals.records import Trial, grader_record, write_run
 from evals.suite import DraftedPayout, EvalTask, graded_rows, rows_match, tasks_for
 
@@ -235,6 +235,19 @@ def test_a_settings_error_names_the_settings_but_never_their_values(
         get_settings.cache_clear()
     assert "DATABASE_URL" in str(refused.value)
     assert key not in str(refused.value)
+
+
+def test_a_missing_setting_is_named_before_the_app_reads_the_database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)  # No .env here: the settings come from the environment.
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://unused")  # Restored afterwards.
+    monkeypatch.delenv("PROVIDER_SECRET_KEY", raising=False)
+    try:
+        with pytest.raises(typer.BadParameter, match="PROVIDER_SECRET_KEY"):
+            point_app_at("postgresql+psycopg://unused")
+    finally:
+        get_settings.cache_clear()
 
 
 def settings_without_env_file(

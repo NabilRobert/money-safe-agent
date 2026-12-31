@@ -5,6 +5,8 @@ caller's transaction; the fees are posted through `app/ledger/posting.py`.
 
 from collections.abc import Iterable
 from dataclasses import replace
+from datetime import timedelta
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import Select, func, select, tuple_
@@ -12,8 +14,14 @@ from sqlalchemy.orm import Session
 
 from app.ledger.tables import AccountCode, EntryLine, JournalEntry
 from app.payouts.tables import Payout, PayoutAttempt
-from app.reconcile.matching import MONEY_LEFT, AttemptBooks, books_state
+from app.reconcile.findings import AttemptBooks, books_state
+from app.reconcile.matching import MONEY_LEFT
 from app.reconcile.period import ReportPeriod
+
+# How long a retried payout's attempts are looked up each night. A provider can pay an
+# old attempt after the day it was sent in has been checked; a month is far past any
+# bank's settlement (D38).
+RETRY_RECHECK: Final = timedelta(days=30)
 
 
 def attempts_named(session: Session, reference_ids: Iterable[str]) -> dict[str, AttemptBooks]:
@@ -33,6 +41,17 @@ def attempts_paid_in(session: Session, period: ReportPeriod) -> list[AttemptBook
     )
     found = _read_attempts(session, sent_in_period)
     return [books for books in found if books_state(books.events) in MONEY_LEFT]
+
+
+def attempts_of_retried_payouts(session: Session, period: ReportPeriod) -> list[AttemptBooks]:
+    """Every attempt of each payout that opened a second or later attempt within
+    `RETRY_RECHECK` before the period ends."""
+    retried = select(PayoutAttempt.payout_id).where(
+        PayoutAttempt.attempt_number > 1,
+        PayoutAttempt.opened_at >= period.ends_before - RETRY_RECHECK,
+        PayoutAttempt.opened_at < period.ends_before,
+    )
+    return _read_attempts(session, _attempts().where(PayoutAttempt.payout_id.in_(retried)))
 
 
 def books_money_out(session: Session, attempts: Iterable[AttemptBooks]) -> int:

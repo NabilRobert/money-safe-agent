@@ -69,11 +69,12 @@ class PaidInvoiceView(BaseModel):
     paid_on: date
 
 
-def text_of_document(session: Session, document_id: UUID) -> str:
-    """The document's text as code extracts it: a PDF's own text, else OCR."""
+def text_of_document(session: Session, pack_id: UUID, document_id: UUID) -> str:
+    """The document's text as code extracts it: a PDF's own text, else OCR. The document
+    must be in the named pack, so an id from another pack reads nothing (D37)."""
     document = session.get(Document, document_id)
-    if document is None:
-        raise Refusal(404, "Not found", f"No document has id {document_id}.")
+    if document is None or document.pack_id != pack_id:
+        raise Refusal(404, "Not found", f"Pack {pack_id} has no document with id {document_id}.")
     pack = session.get(Pack, document.pack_id)
     if pack is None or pack.status not in OPEN_TO_THE_AGENT:
         raise Refusal(

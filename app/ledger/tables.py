@@ -36,12 +36,15 @@ class AccountCode(StrEnum):
     # The provider's fee for a payout, and the VAT on it, which can be claimed back.
     BEBAN_ADMINISTRASI_BANK = "beban_administrasi_bank"
     PPN_MASUKAN = "ppn_masukan"
+    PIUTANG_SUPPLIER = "piutang_supplier"  # Paid beyond what was owed: to get back (D39).
+    BANK = "bank"  # Our own bank account, where a supplier repays.
 
 
 # What happened to one payout attempt: reserved when it is sent, then settled on
 # SUCCEEDED or released on FAILED, and reversed if the bank sends the money back. The
-# nightly reconciliation books the provider's fee (D33).
-PayoutEvent = Literal["reserved", "settled", "released", "reversed"]
+# nightly reconciliation books the provider's fee (D33). Money paid twice is `overpaid`,
+# then `recovered` when the supplier returns it (D39).
+PayoutEvent = Literal["reserved", "settled", "released", "reversed", "overpaid", "recovered"]
 LedgerEvent = PayoutEvent | Literal["fee"]
 
 
@@ -63,7 +66,9 @@ class JournalEntry(Base):
             "payout_id", "attempt_number", "event", name="one_posting_per_attempt_event"
         ),
         CheckConstraint(
-            "event IN ('reserved', 'settled', 'released', 'reversed', 'fee')", name="known_event"
+            "event IN ('reserved', 'settled', 'released', 'reversed', 'fee', "
+            "'overpaid', 'recovered')",
+            name="known_event",
         ),
     )
 

@@ -9,8 +9,9 @@ from functools import lru_cache
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Xendit prefixes live secret keys like this; test keys say "development" (D3).
-LIVE_KEY_PREFIX = "xnd_production_"
+# Xendit starts a test-mode secret key like this and a live one "xnd_production_". Only
+# the test prefix starts the app, so a key of any other shape is refused too (D36).
+TEST_KEY_PREFIX = "xnd_development_"
 
 # The first poll waits 10 seconds; each wait doubles up to 15 minutes. Webhooks usually
 # end the wait long before that.
@@ -85,11 +86,12 @@ class Settings(BaseSettings):
 
     @field_validator("provider_secret_key")
     @classmethod
-    def refuse_live_key(cls, key: str) -> str:
-        if key.startswith(LIVE_KEY_PREFIX):
+    def require_test_key(cls, key: str) -> str:
+        if not key.startswith(TEST_KEY_PREFIX):
             raise ValueError(
-                "PROVIDER_SECRET_KEY is a live Xendit key: this project runs on test-mode "
-                "money only (D3). Put a test key in .env."
+                f"PROVIDER_SECRET_KEY must start with {TEST_KEY_PREFIX}: this project runs on "
+                "test-mode money only. Put a Xendit Development key in .env, or for the fake "
+                "bank any value with that start."
             )
         return key
 

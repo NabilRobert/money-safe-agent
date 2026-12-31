@@ -34,11 +34,11 @@ touched real data. The spec is [05](planning/05-run-it-proof.md#privacy-note-doc
 - **Only through the tools.** The agent reaches documents through `read_document` and the
   other five tools, behind the gateway (D10). The gateway allows only those six tools,
   scans every result for injected instructions, and limits the agent to 60 calls a minute.
-- **Only its own pack, by the graph, not by the tool.** The agent is given its pack's
-  document ids. `read_document` itself checks only that the document's pack is waiting to
-  be drafted, not that it is the agent's pack (`app/tools/lookups.py: text_of_document`).
-  Ids are random UUIDs, so another pack's can't be guessed, but the tool should check the
-  pack too. That is a follow-up.
+- **One pack at a time.** The agent is given its pack's document ids, and
+  `read_document` takes the pack's id too: a document outside that pack, or in a pack no
+  longer waiting to be drafted, is refused (`app/tools/lookups.py: text_of_document`,
+  D37). The caller names both ids, so this stops a mix-up or a stray id, not a caller who
+  holds another pack's ids. The graph, not the model, chooses them.
 - **Where it goes:** the model runs at an OpenAI-compatible endpoint (D5), by default
   through a third-party proxy (`MODEL_PRICE_ID`). Anything the model reads leaves this
   server. CI and the tests use a scripted reader and send nothing.
@@ -56,9 +56,9 @@ so those do appear.
 - The Xendit key, the webhook token, the gateway and tools keys and the model key live
   in environment variables (`.env`, which git ignores). `.env.example` has placeholders
   only.
-- A live Xendit key stops the app at start-up: any `PROVIDER_SECRET_KEY` starting
-  `xnd_production_` is refused (`app/settings.py: refuse_live_key`, D3). Other keys are
-  accepted, since the fake bank takes any.
+- Only a test key starts the app: a `PROVIDER_SECRET_KEY` that doesn't start with
+  `xnd_development_` is refused at start-up (`app/settings.py: require_test_key`, D36), so
+  a live key, or a key of an unknown shape, can't be used by mistake.
 - The tools server's key is held by the gateway alone; the agent only has its own key to
   the gateway.
 - A settings error names the settings that are wrong, not their values, so a bad key

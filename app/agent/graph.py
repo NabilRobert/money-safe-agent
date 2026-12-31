@@ -73,7 +73,8 @@ class AgentSteps:
         texts: dict[AgentKind, str] = {}
         for document in state["to_read"]:
             try:
-                texts[document.kind] = await self.tools.read_document(document.document_id)
+                text = await self.tools.read_document(state["pack_id"], document.document_id)
+                texts[document.kind] = text
             except ToolRefused as refused:
                 return {"stopped": f"Reading {document.filename} was refused: {refused}"}
         return {"texts": texts}

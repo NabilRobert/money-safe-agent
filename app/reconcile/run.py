@@ -3,11 +3,13 @@
 1. List the transactions the provider created in the period
    (`XenditClient.list_transactions`). Money in, such as a top-up, isn't a payout and is
    left out; any other money out is compared.
-2. Read the attempts those transactions name, and the attempts sent in the period that
-   the books show as paid (`books.py`).
+2. Read the attempts those transactions name, the attempts sent in the period that
+   the books show as paid, and the attempts of recently retried payouts (`books.py`).
 3. Look up each such paid attempt that the report doesn't list. It may sit in the next
    day's report: a payout sent at 23:59:59 WIB is created at the provider after
-   midnight. If the provider has no record of it at all, it is missing.
+   midnight. If the provider has no record of it at all, it is missing. Look up each
+   retried payout's other attempts too: one paid on an earlier day is a second payment
+   that this period's report alone can't show (D38).
 4. Compare the two sides (`matching.py`).
 5. Book each fee the provider charged, total both sides for the balance check, and
    write the run and its mismatches, all in one transaction.
@@ -24,15 +26,14 @@ from app.checks.flags import rupiah
 from app.ledger.posting import post_fee_entry
 from app.providers.xendit import XenditClient
 from app.providers.xendit_schemas import Transaction
-from app.reconcile.books import attempts_named, attempts_paid_in, books_money_out
-from app.reconcile.matching import (
-    AttemptBooks,
-    Comparison,
-    FeeTariff,
-    Finding,
-    compare,
-    provider_money_out,
+from app.reconcile.books import (
+    attempts_named,
+    attempts_of_retried_payouts,
+    attempts_paid_in,
+    books_money_out,
 )
+from app.reconcile.findings import AttemptBooks, Finding
+from app.reconcile.matching import Comparison, FeeTariff, compare, provider_money_out
 from app.reconcile.period import ReportPeriod
 from app.reconcile.tables import ReconciliationMismatch, ReconciliationRun
 from app.settings import Settings
@@ -57,6 +58,16 @@ def tariff_from(settings: Settings) -> FeeTariff:
     )
 
 
+@dataclass(frozen=True)
+class BooksRead:
+    """What the books, and the lookups they lead to, add to the period's report."""
+
+    named: dict[str, AttemptBooks]  # The attempts the report names.
+    unreported: list[AttemptBooks]  # Paid in the period, unknown to the provider.
+    retried: dict[str, AttemptBooks]  # Retried payouts' attempts outside the report.
+    earlier_payments: list[Transaction]  # The provider's transactions for those.
+
+
 def reconcile_period(
     sessions: sessionmaker[Session],
     client: XenditClient,
@@ -66,8 +77,14 @@ def reconcile_period(
     """Check the period and record what was found. Calls the provider, then commits once."""
     report = client.list_transactions(period.starts_at, period.ends_before)
     money_out = [transaction for transaction in report if transaction.cashflow == "MONEY_OUT"]
-    named, unreported = read_books(sessions, client, period, money_out)
-    comparison = compare(money_out, named, unreported, tariff)
+    books = read_books(sessions, client, period, money_out)
+    comparison = compare(
+        money_out,
+        books.named | books.retried,
+        books.unreported,
+        tariff,
+        books.earlier_payments,
+    )
     with sessions.begin() as session:
         fees_booked = book_fees(session, comparison)
         run = ReconciliationRun(
@@ -76,7 +93,7 @@ def reconcile_period(
             provider_transactions=len(report),
             provider_money_out=provider_money_out(money_out),
             # After the fees above, which this transaction can already see.
-            books_money_out=books_money_out(session, named.values()),
+            books_money_out=books_money_out(session, books.named.values()),
             fees_booked=fees_booked,
         )
         session.add(run)
@@ -97,13 +114,13 @@ def read_books(
     client: XenditClient,
     period: ReportPeriod,
     money_out: list[Transaction],
-) -> tuple[dict[str, AttemptBooks], list[AttemptBooks]]:
-    """The attempts the report names, and the period's paid attempts the provider has
-    no transaction for anywhere (steps 2 and 3)."""
+) -> BooksRead:
+    """Steps 2 and 3: read the books, then look up what the report doesn't list."""
     reported = {transaction.reference_id for transaction in money_out}
     with sessions() as session:
         named = attempts_named(session, reported)
         paid_in_period = attempts_paid_in(session, period)
+        of_retried = attempts_of_retried_payouts(session, period)
     # One provider call per attempt, outside the database session.
     unreported: list[AttemptBooks] = []
     for books in paid_in_period:
@@ -111,7 +128,10 @@ def read_books(
             continue
         if client.find_transaction(books.reference_id) is None:
             unreported.append(books)
-    return named, unreported
+    retried = {a.reference_id: a for a in of_retried if a.reference_id not in reported}
+    found = [client.find_transaction(reference_id) for reference_id in retried]
+    earlier_payments = [transaction for transaction in found if transaction is not None]
+    return BooksRead(named, unreported, retried, earlier_payments)
 
 
 def book_fees(session: Session, comparison: Comparison) -> int:
@@ -131,6 +151,7 @@ def mismatch_row(run_id: int, found: Finding) -> ReconciliationMismatch:
         payout_id=found.payout_id,
         provider_transaction_id=found.provider_transaction_id,
         detail=found.detail,
+        overpaid=found.overpaid,
     )
 
 

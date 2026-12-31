@@ -8,16 +8,20 @@ double-entry ledger the database itself keeps balanced, and nightly reconciliati
 step fails partway.
 
 Status: **slice 8 of 8 built except the recorded demo and the first paid model run:**
-payout recovery, the runbook and the [design doc](docs/design.md). A person uploads a supplier's
-pack; code reads it (PDF text, then OCR), checks it against the buyer's PO, receipt and
+payout recovery, the runbook and the [design doc](docs/design.md).
+
+## How it works
+
+A person uploads a supplier's pack; code reads it (PDF text, then OCR), checks it against the buyer's PO, receipt and
 payment history, and drafts a payout to the account on file, flagged where a check fails.
 On one page, a second person sees the draft, each flag with its reason and the source
 document beside it, clears the flags and approves. What code can't read goes to an AI
 agent that reaches the data only through six narrow tools behind
 [mcp-security-gateway](https://github.com/NabilRobert/mcp-security-gateway): deny by
 default, every document scanned for injected instructions, every call in an audit log. The
-agent's `draft_payout` has no account field, and code checks whatever it hands back. Once
-approved, the durable workflow pays it at a fake bank and books it in a double-entry
+agent's `draft_payout` has no account field, and code checks whatever it hands back.
+
+Once approved, the durable workflow pays it at a fake bank and books it in a double-entry
 ledger that stays balanced through every failure the fake bank can throw, including a
 worker killed mid-payout (`ops/crash-demo.sh`). The public demo lists two ordinary
 accounts on its sign-in page and resets every night from a snapshot (`ops/demo/`). The
@@ -26,13 +30,16 @@ worker checks the ledger against the provider's transaction report for the WIB d
 ended, books each fee, and records every mismatch (D33). A provider outage is waited out for up
 to four days, and a payout that can't be settled safely waits in `manual_review` for an
 approver's verdict (D34, D35). Every change is gated on 280
-synthetic packs with known answers (below). No model has been called yet: the tests use a
-scripted stand-in, and each paid run is approved first.
+synthetic packs with known answers (below).
+
+> [!NOTE]
+> No model has been called yet: the tests use a scripted stand-in, and each paid run is
+> approved first. All data is synthetic, and money moves only in a fake bank or Xendit test mode
+> ([privacy note](docs/privacy.md)).
+
 Synthetic packs come from `docgen/` ([docs/generator.md](docs/generator.md)).
 The plan is in [docs/planning/](docs/planning/README.md).
-All data is synthetic, and money moves only in a fake bank or Xendit test mode
-([privacy note](docs/privacy.md)). When a payout goes wrong, the
-[runbook](docs/runbook.md) says what to check; [docs/incidents/](docs/incidents/) holds
+When a payout goes wrong, the [runbook](docs/runbook.md) says what to check; [docs/incidents/](docs/incidents/) holds
 what actually broke while building.
 
 ## One payout, one trace
@@ -178,6 +185,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict),
 | `app/payouts/` | Approval and flags (`approvals.py`), the payout workflows (`workflow.py`, `event_workflow.py`, DBOS), the state machine (`states.py`, `outcomes.py`, `progress.py`), attempts, hand entry |
 | `app/suppliers/`, `app/purchasing/`, `app/people/` | Supplier records and bank changes; POs, receipts and paid invoices; users and sign-in |
 | `app/ledger/` | The double-entry tables, `post_payout_entry` and `post_fee_entry` |
+| `app/recovery/` | Money paid twice, booked as owed by the supplier, and its repayment (`service.py`, `tables.py`, D39) |
 | `app/spend/` | The cost cap: model prices (`prices.yaml`, `prices.py`), one row per model call (`tables.py`), today's slice of the monthly budget (`budget.py`) |
 | `app/reconcile/` | The nightly reconciliation: the WIB day (`period.py`), the books' side (`books.py`), the matching rules (`matching.py`), one run (`run.py`), the DBOS schedule (`workflow.py`), reading runs back for the API (`report.py`) |
 | `app/providers/` | The Xendit v3 client, its shapes, and the webhook intake |
@@ -192,7 +200,7 @@ CI runs the same, plus `ruff check`, `ruff format --check`, `pyright` (strict),
 | `evals/devset-v1/`, `evals/evalset-v1/` | The dev and test splits' manifests: pack ids, cases, seeds and answer-key hashes |
 | `evals/runs/` | The committed eval runs CI compares ([guide](docs/guide.md#the-eval-gate)) |
 | `typings/` | Small type stubs for the libraries that ship none (WeasyPrint, Augraphy, num2words, pypdfium2, pytesseract, PyYAML) |
-| `ops/` | `crash-demo.sh` (kill the worker mid-payout), the demo's snapshot and nightly reset (`demo/`), the reverse-proxy example, and the gateway's config (`gateway/`) |
+| `ops/` | `crash-demo.sh` (kill the worker mid-payout), the database backup (`backup/`), the demo's snapshot and nightly reset (`demo/`), the reverse-proxy example, and the gateway's config (`gateway/`) |
 | `tests/` | pytest and Hypothesis, against a throwaway Postgres |
 | `docs/design.md` | The design: trade-offs, failure analysis, security, results, with the research cited |
 | `docs/guide.md` | How one pack becomes a paid payout through the code, a glossary, where to change things |

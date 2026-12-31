@@ -38,6 +38,9 @@ EVENT_ACCOUNTS: Final[dict[PayoutEvent, tuple[AccountCode, AccountCode]]] = {
     # The bank returned money it had credited: owed to the supplier again (02, §6). The
     # provider keeps its fee, which `post_fee_entry` books apart.
     "reversed": (AccountCode.SALDO_PROVIDER, AccountCode.UTANG_USAHA),
+    # The provider paid more than was owed: the supplier now owes it back (D39).
+    "overpaid": (AccountCode.PIUTANG_SUPPLIER, AccountCode.SALDO_PROVIDER),
+    "recovered": (AccountCode.BANK, AccountCode.PIUTANG_SUPPLIER),
 }
 
 EVENT_DESCRIPTIONS: Final[dict[LedgerEvent, str]] = {
@@ -46,6 +49,8 @@ EVENT_DESCRIPTIONS: Final[dict[LedgerEvent, str]] = {
     "released": "Provider reported FAILED: amount owed to the supplier again",
     "reversed": "Provider reported REVERSED: amount owed to the supplier again",
     "fee": "Provider's fee for the payout, from its transaction report",
+    "overpaid": "Provider paid beyond the payout: owed back by the supplier",
+    "recovered": "Supplier repaid the amount paid beyond the payout",
 }
 
 

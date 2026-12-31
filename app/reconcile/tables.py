@@ -79,3 +79,6 @@ class ReconciliationMismatch(Base):
     provider_transaction_id: Mapped[str | None] = mapped_column(Text)
     # A fixed sentence written by the matching code, with both sides' values.
     detail: Mapped[str] = mapped_column(Text)
+    # Whole rupiah paid beyond what was owed, which a recovery books (D39). None when the
+    # finding shows none.
+    overpaid: Mapped[int | None] = mapped_column(BigInteger)

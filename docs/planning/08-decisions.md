@@ -611,6 +611,46 @@ regulations.**
 - Rejected: reusing `payout_decisions`. Its rows are approvals of a draft version; a
   review decides an attempt.
 
+**D36. Only a test key starts the app.**
+- `PROVIDER_SECRET_KEY` must start with `xnd_development_`. Before, only the
+  `xnd_production_` prefix was refused, so a live key of any other shape would have
+  started the app. This is what 05's privacy rule asks for.
+- The fake bank takes any value with that start, which every default already has.
+
+**D37. `read_document` takes the pack as well as the document.**
+- A document outside the named pack is refused, so an id from another pack reads nothing.
+- It doesn't bind a run to one pack: the caller names both. The graph, not the model,
+  picks them. Binding would take a key per run through the gateway, which isn't worth it
+  while the model chooses no tool arguments.
+
+**D38. Retried payouts are looked up again each night.**
+- **The gap (found reading `matching.py`, shown by a test):** duplicates were found only
+  among one day's transactions. A reviewer's wrong "retry", with the first attempt paid
+  on an earlier day, paid the supplier twice with nothing reported. D35 said the nightly
+  run would report it.
+- **Built:** every attempt of any payout retried in the last 30 days is looked up by
+  reference and counted towards `duplicate_payout`. Retries are rare, so the calls are few.
+- **Not covered:** a second transaction under the same reference on a later day, which
+  only something outside the app could send; and an attempt paid more than 30 days late.
+
+**D39. Money paid twice is booked as owed by the supplier.**
+- `POST /v1/recoveries` takes a reconciliation finding and a reason. The amount is what
+  the provider's report showed paid beyond the payout (`overpaid` on the finding), never a
+  typed figure. It posts Dr Piutang Supplier, Cr Saldo Provider.
+- `POST /v1/recoveries/{id}/repayments` records the money back in our bank account:
+  Dr Bank, Cr Piutang Supplier. In full only.
+- Approver only. One recovery per attempt, since the ledger posts an event once per
+  attempt; it covers every extra payment that run saw under the reference.
+- Not covered: partial repayments, netting against the supplier's next invoice, writing a
+  debt off, and the second payment's fee.
+
+**D40. Backups are a host script that proves each copy restores.**
+- `pg_dump` of the one database, restored into a scratch database before the copy is kept;
+  14 days of copies; scheduled by host cron, like the demo reset.
+- Rejected: a backup service or `pgBackRest`. One small database and no point-in-time
+  need; the provider's transaction report already rebuilds what a day-old copy lacks.
+- Not covered: a copy off the server, encryption at rest, and an alert when it fails.
+
 ## Reuse map
 
 | Part | Reused from | How | Version |

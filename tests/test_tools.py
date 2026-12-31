@@ -119,17 +119,29 @@ def test_an_account_passed_beside_the_readings_goes_nowhere(
 def test_read_document_gives_the_text_of_a_waiting_pack(session: Session, tmp_path: Path) -> None:
     key, pack = stored_pack(session, 1, 3, tmp_path)
     invoice_id = document_id(session, pack.id, "invoice")
-    result = call_tool("read_document", {"document_id": str(invoice_id)})
+    arguments: dict[str, object] = {"pack_id": str(pack.id), "document_id": str(invoice_id)}
+    result = call_tool("read_document", arguments)
     assert key.invoice.number in text_of(result)
+
+
+def test_read_document_refuses_a_document_of_another_pack(session: Session, tmp_path: Path) -> None:
+    _, mine = stored_pack(session, 1, 91, tmp_path / "mine")
+    other_key, other = stored_pack(session, 1, 92, tmp_path / "other")
+    other_invoice = document_id(session, other.id, "invoice")
+    arguments: dict[str, object] = {"pack_id": str(mine.id), "document_id": str(other_invoice)}
+    result = call_tool("read_document", arguments)
+    assert result.is_error
+    assert "has no document" in text_of(result)
+    assert other_key.invoice.number not in text_of(result)
 
 
 def test_read_document_refuses_a_drafted_pack(session: Session, tmp_path: Path) -> None:
     _, pack = stored_pack(session, 1, 4, tmp_path)
     draft_pack(session, pack.id)
     session.commit()
-    result = call_tool(
-        "read_document", {"document_id": str(document_id(session, pack.id, "invoice"))}
-    )
+    invoice_id = document_id(session, pack.id, "invoice")
+    arguments: dict[str, object] = {"pack_id": str(pack.id), "document_id": str(invoice_id)}
+    result = call_tool("read_document", arguments)
     assert result.is_error
     assert "no longer waiting" in text_of(result)
 

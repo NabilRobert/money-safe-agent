@@ -92,14 +92,17 @@ null otherwise; `pack_id` is null for a payout entered by hand, as this one was)
 | `POST /v1/bank-changes/{id}/callbacks` | `{"number_called": …, "note": …}`: the phone check. 409 unless the number is the one already on file | **4** |
 | `POST /v1/bank-changes/{id}/approvals` | An approver other than the proposer, after the call; writes the new account and starts the 24-hour hold | **4** |
 
-### Ledger and reconciliation (read only)
+### Ledger, reconciliation and recoveries
 
 | Endpoint | What it does | Slice |
 |---|---|---|
 | `GET /v1/ledger/entries?payout_id=` | A payout's journal entries with their lines; `payout_id` is required | **1** |
 | `GET /v1/ledger/balances` | Balance per account | 7 |
 | `GET /v1/reconciliation/runs?limit=` | The latest runs, newest first (31 by default, at most 366), each with its period, balance check (`provider_money_out`, `books_money_out`), `fees_booked` and mismatch count | **8** |
-| `GET /v1/reconciliation/runs/{id}/mismatches` | One row per mismatch, in the order found: `kind`, `reference_id`, `payout_id` (null when not ours), `provider_transaction_id` (null when the provider has none), `detail`. 404 for an unknown run | **8** |
+| `GET /v1/reconciliation/runs/{id}/mismatches` | One row per mismatch, in the order found: `kind`, `reference_id`, `payout_id` (null when not ours), `provider_transaction_id` (null when the provider has none), `detail`, `overpaid` (rupiah a recovery can book; null when none). 404 for an unknown run | **8** |
+| `POST /v1/recoveries` | `{"mismatch_id": …, "reason": …}`: books what the finding shows paid beyond the payout as owed by the supplier (D39). 403 unless an approver; 409 if the finding shows no such money or the attempt already has a recovery. API only | **8** |
+| `GET /v1/recoveries` | Every recovery, newest first; `received_at` is null while the money is owed | **8** |
+| `POST /v1/recoveries/{id}/repayments` | `{"note": …}`: the whole amount is back in our bank account. 409 if already recorded. API only | **8** |
 
 ### Housekeeping
 
